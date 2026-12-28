@@ -489,37 +489,37 @@ function renderVocab() {
 function renderRoots() {
   const q = ui.rootSearch.trim().toLowerCase();
   const list = WORD_ROOTS.filter((r) => {
-    const kindOk = ui.rootKind === 'all' || (r.kind || 'root') === ui.rootKind;
-    const qOk = !q || r.root.toLowerCase().includes(q) || r.meaning.toLowerCase().includes(q) || r.tip.toLowerCase().includes(q) || r.words.some((w) => w.toLowerCase().includes(q));
-    return kindOk && qOk;
+    return (
+      !q ||
+      r.root.toLowerCase().includes(q) ||
+      r.meaning.toLowerCase().includes(q) ||
+      (r.formula || '').toLowerCase().includes(q) ||
+      r.words.some((w) => w.toLowerCase().includes(q))
+    );
   });
 
-  const rootCnt = WORD_ROOTS.filter((r) => (r.kind || 'root') === 'root').length;
-  const preCnt = WORD_ROOTS.filter((r) => r.kind === 'prefix').length;
-  const sufCnt = WORD_ROOTS.filter((r) => r.kind === 'suffix').length;
-
   contentEl.innerHTML = `
-    <div class="toolbar">
-      <div class="pill-group">
-        <button class="pill ${ui.rootKind === 'all' ? 'active' : ''}" data-action="root-kind" data-val="all">全部 (${WORD_ROOTS.length})</button>
-        <button class="pill ${ui.rootKind === 'root' ? 'active' : ''}" data-action="root-kind" data-val="root">核心词根 (${rootCnt})</button>
-        <button class="pill ${ui.rootKind === 'prefix' ? 'active' : ''}" data-action="root-kind" data-val="prefix">高频前缀 (${preCnt})</button>
-        <button class="pill ${ui.rootKind === 'suffix' ? 'active' : ''}" data-action="root-kind" data-val="suffix">高频后缀 (${sufCnt})</button>
-      </div>
-      <input class="text-input" id="root-search-input" value="${escapeHtml(ui.rootSearch)}" placeholder="搜索词根/词缀（如 tain, pre-, -able）或单词..." style="max-width:340px;padding:8px 12px;font-size:14px;" />
+    <div style="margin-bottom:14px;">
+      <input class="text-input" id="root-search-input" value="${escapeHtml(ui.rootSearch)}" placeholder="搜索词根、词缀或派生词（共 ${WORD_ROOTS.length} 组）" />
     </div>
     <div class="roots-grid">
       ${list.map((r) => `
-        <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <h3 style="margin:0;font-size:20px;color:var(--primary);">${escapeHtml(r.root)}</h3>
-            <span class="badge">${escapeHtml(r.origin)}</span>
+        <div class="card" style="display:flex;flex-direction:column;gap:8px;padding:16px 18px;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+            <strong style="font-size:18px;color:var(--primary);">${escapeHtml(r.root)}</strong>
+            <span style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(r.origin)}</span>
           </div>
-          <div style="font-weight:700;font-size:15px;">核心含义：${escapeHtml(r.meaning)}</div>
-          ${r.formula ? `<div style="font-size:12.5px;color:var(--primary);font-weight:600;">📐 构词公式：${escapeHtml(r.formula)}</div>` : ''}
-          <div class="root-box" style="margin-top:0;font-size:13px;">${escapeHtml(r.tip)}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
-            ${r.words.map((w) => `<button class="word-chip ${store.findWordByText(w) ? 'in-bank' : ''}" data-action="lookup-word" data-word="${escapeHtml(w)}">${escapeHtml(w)}</button>`).join('')}
+          <div style="font-size:14.5px;font-weight:600;color:var(--text);">${escapeHtml(r.meaning)}</div>
+          ${r.formula ? `<div style="font-size:12px;color:var(--text-muted);">${escapeHtml(r.formula)}</div>` : ''}
+          <div style="margin-top:4px;">
+            <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">派生词汇</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${r.words.map((w) => {
+                const found = store.findWordByText(w);
+                const gloss = found ? found.meaningZh.replace(/^[a-z]+\.\s*/i, '').split(/[；;，,（(]/)[0].slice(0, 6) : '';
+                return `<button class="word-chip ${found ? 'in-bank' : ''}" data-action="lookup-word" data-word="${escapeHtml(w)}">${escapeHtml(w)}${gloss ? ` <span style="opacity:0.7;font-weight:400;">${escapeHtml(gloss)}</span>` : ''}</button>`;
+              }).join('')}
+            </div>
           </div>
         </div>
       `).join('')}
@@ -958,17 +958,23 @@ function openBulkImportModal() {
 
 function renderWordbook() {
   const all = store.getAllVocab();
-  const scope = ['saved', 'all', 'slang'].includes(ui.wordbookScope) ? ui.wordbookScope : 'all';
+  const scope = ['saved', 'all', 'roots', 'slang'].includes(ui.wordbookScope) ? ui.wordbookScope : 'all';
   const scopeBar = `
     <div style="margin-bottom:12px;">
-      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
-        <button class="pill ${scope === 'saved' ? 'active' : ''}" data-action="wb-scope" data-val="saved">生词本</button>
-        <button class="pill ${scope === 'all' ? 'active' : ''}" data-action="wb-scope" data-val="all">全部词库</button>
-        <button class="pill ${scope === 'slang' ? 'active' : ''}" data-action="wb-scope" data-val="slang">地道俚语</button>
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr);">
+        <button class="pill ${scope === 'saved' ? 'active' : ''}" data-action="wb-scope" data-val="saved">生词</button>
+        <button class="pill ${scope === 'all' ? 'active' : ''}" data-action="wb-scope" data-val="all">词库</button>
+        <button class="pill ${scope === 'roots' ? 'active' : ''}" data-action="wb-scope" data-val="roots">词根</button>
+        <button class="pill ${scope === 'slang' ? 'active' : ''}" data-action="wb-scope" data-val="slang">俚语</button>
       </div>
     </div>
   `;
 
+  if (scope === 'roots') {
+    renderRoots();
+    contentEl.innerHTML = scopeBar + contentEl.innerHTML;
+    return;
+  }
   if (scope === 'slang') {
     renderSlang();
     contentEl.innerHTML = scopeBar + contentEl.innerHTML;
@@ -1602,6 +1608,28 @@ document.addEventListener('keydown', (e) => {
     render();
   }
 });
+
+// Hide mobile bottom-nav when soft keyboard opens so AI composer sits flush above keyboard
+let baseViewportHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+function syncKeyboardState() {
+  const activeTag = document.activeElement?.tagName;
+  const isTextFocused = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+  const curH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  if (curH > baseViewportHeight) baseViewportHeight = curH;
+  const shrunk = baseViewportHeight - curH > 120;
+  document.body.classList.toggle('keyboard-open', isTextFocused || shrunk);
+}
+document.addEventListener('focusin', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+    document.body.classList.add('keyboard-open');
+  }
+});
+document.addEventListener('focusout', () => {
+  setTimeout(syncKeyboardState, 120);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncKeyboardState);
+}
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstallPrompt = e; });
 

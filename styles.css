@@ -633,4 +633,10 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
     padding: 8px 14px 10px;
   }
   .gemini-feed { padding-bottom: 136px; }
+  body.keyboard-open .bottom-nav { display: none !important; }
+  body.keyboard-open .gemini-composer-dock {
+    bottom: 0 !important;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  body.keyboard-open .gemini-feed { padding-bottom: 84px; }
 }
