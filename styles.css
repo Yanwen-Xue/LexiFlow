@@ -48,6 +48,9 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -69,7 +72,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   flex-shrink: 0;
 }
 
-.app-shell { display: flex; min-height: 100vh; }
+.app-shell { display: flex; min-height: 100vh; width: 100%; max-width: 100vw; overflow-x: hidden; }
 
 /* Sidebar */
 .sidebar {
@@ -110,7 +113,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 .mini-progress { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--text-secondary); }
 
 /* Main & Ultra-Clean Topbar */
-.main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; width: 100%; max-width: 100%; overflow-x: hidden; }
 
 .topbar {
   background: rgba(246, 247, 249, 0.86);
@@ -169,7 +172,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .ghost-pill:hover { color: var(--primary); }
 
-.content { padding: 8px 24px 48px; max-width: 960px; width: 100%; margin: 0 auto; }
+.content { padding: 8px 24px 48px; max-width: 960px; width: 100%; margin: 0 auto; overflow-x: hidden; }
 
 /* Buttons */
 .btn {
@@ -224,7 +227,9 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 .pill-group {
   display: inline-flex; background: var(--surface-2);
   padding: 3px; border-radius: 999px; gap: 2px; flex-wrap: nowrap;
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
 }
+.pill-group::-webkit-scrollbar { display: none; }
 .pill {
   border: none; background: transparent; padding: 5px 12px; border-radius: 999px;
   font-size: 12.5px; font-weight: 600; color: var(--text-muted); cursor: pointer;
@@ -390,7 +395,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 .quiz-option.correct { background: var(--success-soft); border-color: var(--success); color: var(--success); font-weight: 600; }
 .quiz-option.wrong { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
 
-.text-input, .textarea, .select-input { width: 100%; padding: 10px 13px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; outline: none; }
+.text-input, .textarea, .select-input { width: 100%; max-width: 100%; padding: 10px 13px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; outline: none; }
 .text-input:focus, .textarea:focus, .select-input:focus { border-color: var(--primary); background: var(--surface); }
 
 /* Articles & Reading (Editorial Style) */
@@ -460,12 +465,14 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   display: none;
   position: fixed;
   bottom: 0; left: 0; right: 0;
-  background: rgba(255, 255, 255, 0.88);
+  width: 100%;
+  max-width: 100vw;
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-  z-index: 40;
+  z-index: 90;
 }
 [data-theme="dark"] .bottom-nav { background: rgba(20, 25, 34, 0.88); }
 

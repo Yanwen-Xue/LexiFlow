@@ -3,7 +3,7 @@ import { EXTRA_ARTICLES } from './data-articles-extra.js';
 import { WORD_ROOTS } from './data-roots.js';
 import { BUILTIN_SLANG } from './data-slang.js';
 import { store, getTodayKey } from './store.js';
-import { speakText, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
+import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
 import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS } from './ai.js';
 
 const BUILTIN_ARTICLES = [...BASE_ARTICLES, ...EXTRA_ARTICLES];
@@ -860,24 +860,24 @@ function renderAiTutor() {
 
   const statusBar = `
     <div class="ai-status-bar">
-      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
-        <span><span class="status-dot ${connected ? 'online' : 'offline'}"></span><b>${connected ? 'AI 外教已就绪' : '需配置 AI 接口'}</b></span>
-        <span style="color:var(--text-muted);">${connected ? escapeHtml(modelLabel) : escapeHtml(error || pInfo.keyHint)}</span>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1;">
+        <span style="white-space:nowrap;"><span class="status-dot ${connected ? 'online' : 'offline'}"></span><b>${connected ? 'AI 就绪' : '待配置'}</b></span>
+        <span style="color:var(--text-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${connected ? escapeHtml(modelLabel) : escapeHtml(error || pInfo.keyHint)}</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <select class="select-input" id="ai-provider-quick-select" style="width:auto;padding:5px 10px;font-size:13px;">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;margin-top:4px;">
+        <select class="select-input" id="ai-provider-quick-select" style="flex:1;min-width:140px;padding:6px 10px;font-size:12.5px;">
           ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === provider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
         </select>
-        <button class="btn btn-sm" data-action="ai-check-status">🔄 检测</button>
-        <button class="btn btn-sm btn-soft" data-tab="stats">⚙️ 填 API Key</button>
+        <button class="btn btn-sm" data-action="ai-check-status">检测</button>
+        <button class="btn btn-sm btn-soft" data-tab="stats">填 Key</button>
       </div>
     </div>
   `;
 
   const subNav = `
-    <div class="toolbar">
+    <div class="scroll-bar">
       <div class="pill-group">
-        ${[['chat', '🗣️ 情景口语外教'], ['writing', '✍️ 雅思作文/句子批改'], ['generator', '✨ AI 定制双语短文']].map(([val, label]) => `<button class="pill ${ui.aiSubTab === val ? 'active' : ''}" data-action="ai-subtab" data-val="${val}">${label}</button>`).join('')}
+        ${[['chat', '情景口语'], ['writing', '作文批改'], ['generator', '定制短文']].map(([val, label]) => `<button class="pill ${ui.aiSubTab === val ? 'active' : ''}" data-action="ai-subtab" data-val="${val}">${label}</button>`).join('')}
       </div>
     </div>
   `;
@@ -1271,7 +1271,13 @@ document.addEventListener('click', async (e) => {
     const art = BUILTIN_ARTICLES.find((a) => a.id === ui.activeArticleId);
     if (!art) return;
     ui.isPlayingArticle = true; render();
-    speak(art.paragraphs.map((p) => p.en).join(' '), () => { ui.isPlayingArticle = false; render(); });
+    const audioUrl = `./audio/articles/${art.id}.mp3`;
+    const onDone = () => { ui.isPlayingArticle = false; render(); };
+    playAudioFile(audioUrl, {
+      rate: store.state.settings.rate,
+      onEnd: onDone,
+      onFail: () => speak(art.paragraphs.map((p) => p.en).join(' '), onDone)
+    });
   } else if (action === 'reading-mark-done') { store.logArticleRead(el.dataset.id); showToast('阅读打卡成功！'); render(); }
   else if (action === 'article-quiz') { ui.articleQuizAnswers[el.dataset.key] = Number(el.dataset.idx); render(); }
   else if (action === 'lookup-word') openWordLookupModal(el.dataset.word);

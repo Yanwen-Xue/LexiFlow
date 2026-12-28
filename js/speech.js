@@ -1,10 +1,11 @@
-// Bulletproof Pronunciation Engine for Android APK + Desktop + iOS:
-// 1. For English words & phrases (<= 160 chars), plays crisp real UK/US audio via Youdao DictVoice (works on 100% of Chinese Android phones even without English TTS voice packs)
-// 2. Falls back automatically to Capacitor Native Android TextToSpeech (@capacitor-community/text-to-speech) when offline or for long paragraphs
-// 3. Falls back to Web Speech API (window.speechSynthesis) on desktop browsers
+// Studio-Quality Pronunciation Engine for Android APK + Desktop + iOS:
+// 1. Bundled offline Neural MP3 voice pack (Microsoft SoniaNeural / AriaNeural) for full articles
+// 2. Sentence-splitting sequential playback via crisp UK/US DictVoice (eliminates robotic Android TTS on long sentences!)
+// 3. Offline fallback: Capacitor Native Android TextToSpeech -> Web Speech API
 
 let cachedVoices = [];
 let currentAudio = null;
+let speakSessionId = 0;
 
 function loadVoices() {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -28,6 +29,7 @@ export function isTTSSupported() {
 }
 
 export function stopSpeaking() {
+  speakSessionId += 1;
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -43,6 +45,37 @@ export function stopSpeaking() {
     try {
       window.speechSynthesis.cancel();
     } catch {}
+  }
+}
+
+export function playAudioFile(url, { rate = 1.0, onEnd = null, onFail = null } = {}) {
+  stopSpeaking();
+  const mySession = speakSessionId;
+  try {
+    const audio = new Audio(url);
+    audio.playbackRate = Math.max(0.65, Math.min(1.5, rate));
+    currentAudio = audio;
+    let settled = false;
+    const done = () => {
+      if (settled || mySession !== speakSessionId) return;
+      settled = true;
+      if (currentAudio === audio) currentAudio = null;
+      if (onEnd) onEnd();
+    };
+    const fail = () => {
+      if (settled || mySession !== speakSessionId) return;
+      settled = true;
+      if (currentAudio === audio) currentAudio = null;
+      if (onFail) onFail();
+    };
+    audio.onended = done;
+    audio.onerror = fail;
+    const p = audio.play();
+    if (p && p.catch) p.catch(fail);
+    return true;
+  } catch {
+    if (onFail) onFail();
+    return false;
   }
 }
 
@@ -91,44 +124,58 @@ async function speakWithNativeTTS(text, { accent = 'en-GB', rate = 1.0, onEnd = 
     });
     if (onEnd) onEnd();
     return true;
-  } catch (err) {
-    console.warn('Native TTS failed:', err);
+  } catch {
     return false;
   }
 }
 
-function playOnlineVoice(text, { accent = 'en-GB', rate = 1.0, onEnd = null, onFail = null } = {}) {
-  try {
-    const type = accent === 'en-GB' ? 1 : 2; // 1 = UK, 2 = US
-    const clean = text.replace(/\s+/g, ' ').trim();
-    const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&type=${type}`;
+function splitIntoNaturalChunks(text, maxLen = 170) {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return [clean];
+  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+  const chunks = [];
+  for (const s of sentences) {
+    const trimmed = s.trim();
+    if (!trimmed) continue;
+    if (trimmed.length <= maxLen) {
+      chunks.push(trimmed);
+    } else {
+      // Split long sentence at comma/semicolon/dash
+      const sub = trimmed.split(/(?<=[,;—:])\s+/);
+      let buf = '';
+      for (const part of sub) {
+        if ((buf + ' ' + part).trim().length <= maxLen) {
+          buf = (buf + ' ' + part).trim();
+        } else {
+          if (buf) chunks.push(buf);
+          buf = part.slice(0, maxLen);
+        }
+      }
+      if (buf) chunks.push(buf);
+    }
+  }
+  return chunks.length ? chunks : [clean.slice(0, maxLen)];
+}
+
+function playOnlineChunk(chunk, { accent = 'en-GB', rate = 1.0, sessionId }) {
+  return new Promise((resolve, reject) => {
+    if (sessionId !== speakSessionId) return resolve(false);
+    const type = accent === 'en-GB' ? 1 : 2;
+    const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(chunk)}&type=${type}`;
     const audio = new Audio(url);
     audio.playbackRate = Math.max(0.65, Math.min(1.5, rate));
     currentAudio = audio;
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
+    audio.onended = () => {
       if (currentAudio === audio) currentAudio = null;
-      if (onEnd) onEnd();
+      resolve(true);
     };
-    const fail = () => {
-      if (settled) return;
-      settled = true;
+    audio.onerror = () => {
       if (currentAudio === audio) currentAudio = null;
-      if (onFail) onFail();
+      reject(new Error('online_audio_failed'));
     };
-    audio.onended = done;
-    audio.onerror = fail;
-    const playPromise = audio.play();
-    if (playPromise && playPromise.catch) {
-      playPromise.catch(fail);
-    }
-    return true;
-  } catch {
-    if (onFail) onFail();
-    return false;
-  }
+    const p = audio.play();
+    if (p && p.catch) p.catch(() => reject(new Error('play_rejected')));
+  });
 }
 
 export function speakText(text, { accent = 'en-GB', rate = 1.0, onEnd = null } = {}) {
@@ -137,25 +184,31 @@ export function speakText(text, { accent = 'en-GB', rate = 1.0, onEnd = null } =
     return false;
   }
   stopSpeaking();
+  const mySession = speakSessionId;
   const clean = String(text).trim();
 
-  // For words and sentences up to 220 chars when online, Youdao DictVoice gives ultra-clear real UK/US audio on 100% of Android devices
-  const canUseOnline = typeof navigator !== 'undefined' && navigator.onLine !== false && clean.length <= 220;
-
   const fallbackOffline = async () => {
+    if (mySession !== speakSessionId) return;
     const okNative = await speakWithNativeTTS(clean, { accent, rate, onEnd });
-    if (!okNative) {
+    if (!okNative && mySession === speakSessionId) {
       speakWithWebSpeech(clean, { accent, rate, onEnd });
     }
   };
 
+  const canUseOnline = typeof navigator !== 'undefined' && navigator.onLine !== false;
   if (canUseOnline) {
-    playOnlineVoice(clean, {
-      accent,
-      rate,
-      onEnd,
-      onFail: fallbackOffline
-    });
+    const chunks = splitIntoNaturalChunks(clean, 175);
+    (async () => {
+      try {
+        for (const ch of chunks) {
+          if (mySession !== speakSessionId) return;
+          await playOnlineChunk(ch, { accent, rate, sessionId: mySession });
+        }
+        if (mySession === speakSessionId && onEnd) onEnd();
+      } catch {
+        if (mySession === speakSessionId) fallbackOffline();
+      }
+    })();
     return true;
   }
 
