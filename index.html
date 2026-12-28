@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#4f46e5" />
+  <meta name="theme-color" content="#f7f8fa" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="LexiFlow" />
-  <title>LexiFlow 语言学习 · 雅思 & 日常俚语 + AI 外教</title>
+  <title>LexiFlow · 简约英语学习</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -15,85 +15,122 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- Desktop Sidebar -->
     <aside class="sidebar">
       <div class="brand">
-        <img src="./icons/icon.svg" alt="LexiFlow" class="brand-logo" />
+        <div class="brand-mark">L</div>
         <div>
           <div class="brand-name">LexiFlow</div>
-          <div class="brand-sub">雅思 · 日常俚语 · AI</div>
+          <div class="brand-sub">IELTS · Daily · AI</div>
         </div>
       </div>
 
-      <div style="margin-top:12px;">
-        <select class="select-input" id="lang-switcher" style="padding:7px 10px;font-size:13px;font-weight:600;">
-          <option value="en" selected>🇬🇧 英语 (English)</option>
-          <option value="ja">🇯🇵 日语 (即将支持)</option>
-          <option value="es">🇪🇸 西班牙语 (即将支持)</option>
+      <div style="margin-top:14px;">
+        <select class="select-input" id="lang-switcher" style="padding:7px 10px;font-size:12.5px;">
+          <option value="en" selected>English · 英语</option>
+          <option value="ja">日本語 · 即将支持</option>
+          <option value="es">Español · 即将支持</option>
         </select>
       </div>
 
       <nav class="side-nav" id="desktop-nav">
-        <button class="nav-item active" data-tab="vocab"><span class="nav-icon">🧠</span><span>背单词</span></button>
-        <button class="nav-item" data-tab="roots"><span class="nav-icon">🌱</span><span>词根词缀库</span></button>
-        <button class="nav-item" data-tab="slang"><span class="nav-icon">🔥</span><span>地道俚语与习语</span></button>
-        <button class="nav-item" data-tab="listening"><span class="nav-icon">🎧</span><span>听力与发音</span></button>
-        <button class="nav-item" data-tab="reading"><span class="nav-icon">📖</span><span>短文阅读</span></button>
-        <button class="nav-item" data-tab="ai"><span class="nav-icon">🤖</span><span>AI 外教</span></button>
-        <button class="nav-item" data-tab="wordbook"><span class="nav-icon">⭐</span><span>生词本 / 词库</span></button>
-        <button class="nav-item" data-tab="stats"><span class="nav-icon">📊</span><span>数据与设置</span></button>
+        <button class="nav-item active" data-tab="vocab">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>背单词</span>
+        </button>
+        <button class="nav-item" data-tab="roots">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6m0 6v6M3 12h6m6 0h6"/></svg>
+          <span>词根词缀</span>
+        </button>
+        <button class="nav-item" data-tab="slang">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>地道俚语</span>
+        </button>
+        <button class="nav-item" data-tab="listening">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+          <span>听力练习</span>
+        </button>
+        <button class="nav-item" data-tab="reading">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <span>短文阅读</span>
+        </button>
+        <button class="nav-item" data-tab="ai">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v2h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>
+          <span>AI 外教</span>
+        </button>
+        <button class="nav-item" data-tab="wordbook">
+          <svg class="ico" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span>生词本</span>
+        </button>
+        <button class="nav-item" data-tab="stats">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>数据与设置</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="mini-progress" id="sidebar-mini-progress"></div>
-        <button class="btn btn-primary btn-block" id="btn-install-sidebar">📲 安装到电脑 / 手机</button>
+        <button class="btn btn-soft btn-block" id="btn-install-sidebar">安装桌面 / 手机版</button>
       </div>
     </aside>
 
+    <!-- Main Area -->
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-row">
           <div class="topbar-left">
-            <img src="./icons/icon.svg" alt="LexiFlow" class="mobile-logo" />
-            <div class="title-wrap">
-              <h1 class="page-title" id="page-title">背单词</h1>
-              <p class="page-subtitle" id="page-subtitle">墨墨风格抗遗忘 · 词根词缀助记</p>
-            </div>
+            <h1 class="page-title" id="page-title">背单词</h1>
+            <span class="page-subtitle" id="page-subtitle">简约抗遗忘记忆</span>
           </div>
           <div class="topbar-actions">
-            <div class="track-pills desktop-track" id="global-track-bar-desktop">
-              <button class="pill active" data-track="all">全部</button>
-              <button class="pill" data-track="ielts">🎓 雅思</button>
-              <button class="pill" data-track="daily">💬 日常俚语</button>
+            <div class="track-switch" id="global-track-bar">
+              <button class="track-seg active" data-track="all">全部</button>
+              <button class="track-seg" data-track="ielts">雅思</button>
+              <button class="track-seg" data-track="daily">日常</button>
             </div>
-            <button class="chip-btn" id="btn-accent-toggle" title="切换英音 / 美音">英音</button>
-            <button class="chip-btn" id="btn-theme-toggle" title="切换深色 / 浅色模式">🌙</button>
-            <button class="chip-btn web-only-mobile" id="btn-install-top" title="安装应用">📲</button>
+            <button class="ghost-pill" id="btn-accent-toggle" title="切换英音 / 美音">英</button>
+            <button class="ghost-pill" id="btn-theme-toggle" title="切换深色 / 浅色">◐</button>
+            <button class="ghost-pill web-only-mobile" id="btn-install-top" title="安装应用">↓</button>
           </div>
-        </div>
-        <div class="mobile-track-bar" id="global-track-bar-mobile">
-          <button class="track-tab active" data-track="all">📚 全部</button>
-          <button class="track-tab" data-track="ielts">🎓 雅思专攻</button>
-          <button class="track-tab" data-track="daily">💬 日常与俚语</button>
         </div>
       </header>
 
       <main class="content" id="app-content"></main>
     </div>
 
+    <!-- Minimalist Frosted Bottom Nav (Mobile) -->
     <nav class="bottom-nav" id="mobile-nav">
-      <button class="bottom-nav-item active" data-tab="vocab"><span>🧠</span><small>单词</small></button>
-      <button class="bottom-nav-item" data-tab="slang"><span>🔥</span><small>俚语</small></button>
-      <button class="bottom-nav-item" data-tab="listening"><span>🎧</span><small>听力</small></button>
-      <button class="bottom-nav-item" data-tab="reading"><span>📖</span><small>阅读</small></button>
-      <button class="bottom-nav-item" data-tab="ai"><span>🤖</span><small>AI</small></button>
-      <button class="bottom-nav-item" data-tab="stats"><span>📊</span><small>我的</small></button>
+      <button class="bottom-nav-item active" data-tab="vocab">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <small>背词</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="slang">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <small>俚语</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="listening">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        <small>听力</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="reading">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <small>阅读</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="ai">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v2h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>
+        <small>AI</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="stats">
+        <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <small>我的</small>
+      </button>
     </nav>
   </div>
 
   <div class="modal-backdrop hidden" id="modal-backdrop">
     <div class="modal-card" id="modal-card" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <h3 id="modal-title">提示</h3>
+        <h3 id="modal-title">详情</h3>
         <button class="icon-btn" id="modal-close" aria-label="关闭">✕</button>
       </div>
       <div class="modal-body" id="modal-body"></div>
