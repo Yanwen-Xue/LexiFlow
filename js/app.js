@@ -23,15 +23,19 @@ const ui = {
   rootKind: 'all',
   slangSearch: '',
   slangTag: 'all',
-  listenMode: 'word',
+  listenMode: 'free',
   listenFilter: store.state.settings.track || 'all',
   listenIndex: 0,
   listenPool: [],
   listenHint: false,
   listenResult: null,
+  freeSentence: 'Consistency beats intensity when learning a new language.',
+  freeListening: false,
+  freeRecResult: null,
   shadowListening: false,
   shadowResult: null,
   activeRecognition: null,
+  drawerOpen: false,
   readingFilter: store.state.settings.track || 'all',
   activeArticleId: null,
   showZhInReader: true,
@@ -56,13 +60,24 @@ let deferredInstallPrompt = null;
 
 const contentEl = document.getElementById('app-content');
 const pageTitleEl = document.getElementById('page-title');
-const pageSubtitleEl = document.getElementById('page-subtitle');
-const accentBtn = document.getElementById('btn-accent-toggle');
-const themeBtn = document.getElementById('btn-theme-toggle');
+const pageKickerEl = document.getElementById('page-kicker');
 const modalBackdrop = document.getElementById('modal-backdrop');
 const modalTitleEl = document.getElementById('modal-title');
 const modalBodyEl = document.getElementById('modal-body');
+const drawerBackdrop = document.getElementById('settings-drawer-backdrop');
+const drawerBodyEl = document.getElementById('settings-drawer-body');
 const toastEl = document.getElementById('toast');
+
+function openSettingsDrawer() {
+  ui.drawerOpen = true;
+  renderSettingsDrawer();
+  drawerBackdrop.classList.remove('hidden');
+}
+
+function closeSettingsDrawer() {
+  ui.drawerOpen = false;
+  drawerBackdrop.classList.add('hidden');
+}
 
 let toastTimer = null;
 function showToast(msg) {
@@ -121,11 +136,11 @@ function speak(text, onEnd) {
 function syncHeaderAndTheme() {
   const { accent, theme, track } = store.state.settings;
   document.documentElement.setAttribute('data-theme', theme);
-  accentBtn.textContent = accent === 'en-GB' ? '英' : '美';
-  themeBtn.textContent = theme === 'dark' ? '☀' : '◐';
-  const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
-  const topInstall = document.getElementById('btn-install-top');
-  if (topInstall && isNative) topInstall.classList.add('hidden');
+  const trackLabel = track === 'ielts' ? '雅思 IELTS' : track === 'daily' ? '日常与俚语' : '雅思与日常';
+  const accentLabel = accent === 'en-GB' ? '英音' : '美音';
+  if (pageKickerEl) {
+    pageKickerEl.textContent = `LEXIFLOW · ${trackLabel} · ${accentLabel}`;
+  }
   document.querySelectorAll('[data-track]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.track === (track || 'all'));
   });
@@ -136,8 +151,8 @@ function syncHeaderAndTheme() {
   if (miniEl) {
     miniEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;font-weight:700;">
-        <span>今日打卡 ${stats.todayTotal}/${stats.dailyGoal}</span>
-        <span>🔥 ${stats.streak} 天</span>
+        <span>今日 ${stats.todayTotal}/${stats.dailyGoal}</span>
+        <span>${stats.streak} 天</span>
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
     `;
@@ -145,14 +160,11 @@ function syncHeaderAndTheme() {
 }
 
 const TAB_META = {
-  vocab: ['智能背单词', '7,000+ 雅思与 Oxford 日常大词库 · 词根助记与间隔重复'],
-  roots: ['高频词根词缀库', '78 组核心词根、高频前缀与后缀 · 构词公式串记词族'],
-  slang: ['地道俚语与习语', '40 组母语者高频口语俚语、职场习语与情景例句'],
-  listening: ['听力与发音练习', '英/美音倍速精听 · 单词与句子听写 · 跟读'],
-  reading: ['双语短文阅读', '24 篇雅思与日常情景短文 · 核心词预览 · 阅读自测'],
-  ai: ['本地 Qwen AI 外教', '情景口语对话 · 雅思作文批改 · AI 定制双语短文'],
-  wordbook: ['生词本与大词库检索', '收藏重点词汇 · 错题巩固 · 7,000+ 词库检索与批量导入'],
-  stats: ['学习数据与设置', '学习日历 · 掌握统计 · 本地 Qwen 配置与数据备份']
+  vocab: ['学习', 'LEXIFLOW · 抗遗忘背词'],
+  wordbook: ['我的词库', 'LEXIFLOW · 词库与俚语'],
+  listening: ['朗读与口语', 'LEXIFLOW · 任意句朗读与识别'],
+  reading: ['双语阅读', 'LEXIFLOW · 雅思与日常短文'],
+  ai: ['AI 陪练', 'LEXIFLOW · 多模型外教']
 };
 
 function setGlobalTrack(track) {
@@ -178,12 +190,20 @@ function setTab(tab) {
     try { ui.activeRecognition.stop(); } catch {}
     ui.activeRecognition = null;
     ui.shadowListening = false;
+    ui.freeListening = false;
     ui.aiVoiceListening = false;
   }
+  if (tab === 'stats') {
+    openSettingsDrawer();
+    return;
+  }
+  if (tab === 'roots' || tab === 'slang') {
+    ui.wordbookScope = tab;
+    tab = 'wordbook';
+  }
   ui.tab = tab;
-  const [title, sub] = TAB_META[tab] || TAB_META.vocab;
+  const [title] = TAB_META[tab] || TAB_META.vocab;
   pageTitleEl.textContent = title;
-  pageSubtitleEl.textContent = sub;
 
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -214,9 +234,10 @@ async function refreshQwenStatus(showNotice = true, livePing = false) {
   }
   if (showNotice) {
     const pName = AI_PROVIDERS[store.state.settings.aiProvider]?.name || 'AI';
-    showToast(status.connected ? `✅ 连接成功：${pName}` : `❌ ${status.error || '请检查 AI 配置'}`);
+    showToast(status.connected ? `连接成功：${pName}` : `${status.error || '请检查 AI 配置'}`);
   }
-  if (ui.tab === 'ai' || ui.tab === 'stats') render();
+  if (ui.drawerOpen) renderSettingsDrawer();
+  if (ui.tab === 'ai') render();
 }
 
 function resetAiScenario(scenarioId) {
@@ -616,42 +637,85 @@ function renderListening() {
   const { accent, rate } = store.state.settings;
 
   const topControls = `
-    <div class="toolbar">
+    <div class="scroll-bar">
       <div class="pill-group">
-        ${[['word', '单词听写'], ['sentence', '例句精听'], ['shadow', '口语跟读']].map(([val, label]) => `<button class="pill ${ui.listenMode === val ? 'active' : ''}" data-action="listen-mode" data-val="${val}">${label}</button>`).join('')}
+        ${[['free', '随写随读与识别'], ['shadow', '例句跟读'], ['word', '单词听写'], ['sentence', '例句精听']].map(([val, label]) => `<button class="pill ${ui.listenMode === val ? 'active' : ''}" data-action="listen-mode" data-val="${val}">${label}</button>`).join('')}
       </div>
+    </div>
+  `;
+
+  if (ui.listenMode === 'free') {
+    const presets = [
+      'Consistency beats intensity when learning a new language.',
+      'Could I get an iced oat latte with less ice, please?',
+      'Sustainable urban planning can significantly mitigate traffic congestion.',
+      'No worries, let us touch base again next Monday.'
+    ];
+    contentEl.innerHTML = `
+      ${topControls}
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+          <span class="badge badge-lime">${accent === 'en-GB' ? '英式自然语音' : '美式自然语音'} · ${rate}x</span>
+          <button class="text-action" data-action="free-clear">清空</button>
+        </div>
+        <textarea class="textarea" id="free-sentence-input" rows="4" placeholder="输入或粘贴任意英文句子（或直接点下方麦克风说出你想练的英语）...">${escapeHtml(ui.freeSentence)}</textarea>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+          <button class="btn btn-primary" data-action="free-speak">自然朗读</button>
+          <button class="btn" data-action="free-speak-slow">0.75x 慢速</button>
+          <button class="btn btn-lime" data-action="free-rec-start">${ui.freeListening ? '正在聆听，点击停止...' : '语音识别 / 跟读'}</button>
+          <button class="btn btn-soft" data-action="free-ai-polish">AI 润色此句</button>
+        </div>
+        ${ui.freeRecResult ? `
+          <div class="detail-section" style="margin-top:14px;">
+            <div class="detail-label">语音识别结果${ui.freeRecResult.score !== null ? ` · 匹配度 ${ui.freeRecResult.score}%` : ''}</div>
+            <div style="font-size:15px;font-weight:600;margin-bottom:6px;">${escapeHtml(ui.freeRecResult.transcript)}</div>
+            ${ui.freeRecResult.html ? `<div style="font-size:14px;line-height:1.7;">逐词对比：${ui.freeRecResult.html}</div>` : ''}
+            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" data-action="speak-word" data-text="${escapeHtml(ui.freeRecResult.transcript)}">回听识别句</button>
+              <button class="btn btn-sm btn-soft" data-action="free-use-transcript" data-text="${escapeHtml(ui.freeRecResult.transcript)}">填入上方编辑</button>
+            </div>
+          </div>
+        ` : ''}
+        <div style="margin-top:16px;">
+          <div class="detail-label" style="margin-bottom:8px;">快速试读例句</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${presets.map((p, i) => `<button class="word-chip" data-action="free-preset" data-text="${escapeHtml(p)}">例句 ${i + 1}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const subToolbar = `
+    <div class="toolbar">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <select class="select-input" id="listen-filter-select" style="width:auto;padding:7px 10px;font-size:13px;">
+        <select class="select-input" id="listen-filter-select" style="width:auto;padding:7px 12px;font-size:13px;">
           <option value="all" ${ui.listenFilter === 'all' ? 'selected' : ''}>全部词库</option>
           <option value="ielts" ${ui.listenFilter === 'ielts' ? 'selected' : ''}>雅思 IELTS</option>
           <option value="daily" ${ui.listenFilter === 'daily' ? 'selected' : ''}>日常交流</option>
           <option value="mistakes" ${ui.listenFilter === 'mistakes' ? 'selected' : ''}>易错词专项</option>
         </select>
-        <select class="select-input" id="listen-rate-select" style="width:auto;padding:7px 10px;font-size:13px;">
-          <option value="0.75" ${rate === 0.75 ? 'selected' : ''}>0.75x 慢速</option>
-          <option value="1" ${rate === 1 ? 'selected' : ''}>1.0x 常速</option>
-          <option value="1.2" ${rate === 1.2 ? 'selected' : ''}>1.2x 较快</option>
-        </select>
-        <button class="btn btn-sm" data-action="listen-shuffle">🔀 随机</button>
+        <button class="btn btn-sm" data-action="listen-shuffle">随机</button>
       </div>
     </div>
   `;
 
   if (!item) {
-    contentEl.innerHTML = `${topControls}<div class="card" style="text-align:center;padding:36px;">当前筛选条件下暂无听力题，请切换到「全部词库」。</div>`;
+    contentEl.innerHTML = `${topControls}${subToolbar}<div class="card" style="text-align:center;padding:36px;">当前筛选条件下暂无听力题，请切换到「全部词库」。</div>`;
     return;
   }
 
   const targetText = ui.listenMode === 'word' ? item.word : item.exampleEn;
   contentEl.innerHTML = `
-    ${topControls}
+    ${topControls}${subToolbar}
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
         <span class="badge">${escapeHtml(item.level || item.category)} · 第 ${ui.listenIndex + 1} / ${ui.listenPool.length} 题</span>
-        <span style="font-size:13px;color:var(--text-muted);">当前口音：${accent === 'en-GB' ? '🇬🇧 英式英语' : '🇺🇸 美式英语'}</span>
+        <span style="font-size:12.5px;color:var(--text-muted);">${accent === 'en-GB' ? '英式英语' : '美式英语'} · ${rate}x</span>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
-        <button class="btn btn-primary" data-action="${ui.listenMode === 'word' ? 'speak-word' : 'speak-example'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">播放音频 (${ui.listenMode === 'word' ? '单词' : '真人例句'})</button>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+        <button class="btn btn-primary" data-action="${ui.listenMode === 'word' ? 'speak-word' : 'speak-example'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">自然朗读</button>
         <button class="btn" data-action="${ui.listenMode === 'word' ? 'speak-slow' : 'speak-example-slow'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">0.7x 慢速</button>
         <button class="btn" data-action="listen-toggle-hint">${ui.listenHint ? '隐藏提示' : '中文与词根'}</button>
       </div>
@@ -659,15 +723,13 @@ function renderListening() {
       ${ui.listenMode === 'shadow' ? `
         <div class="detail-section" style="margin-bottom:14px;">
           <div class="detail-label">跟读原文</div>
-          <div style="font-size:18px;font-weight:700;margin-bottom:4px;">${escapeHtml(item.exampleEn)}</div>
-          <div style="font-size:14px;color:var(--text-muted);">${escapeHtml(item.exampleZh)}</div>
-          <div style="font-size:13px;color:var(--primary);margin-top:6px;">核心词：${escapeHtml(item.word)} ${escapeHtml(accent === 'en-GB' ? item.phoneticUK : item.phoneticUS)}</div>
+          <div style="font-size:17px;font-weight:600;margin-bottom:4px;">${escapeHtml(item.exampleEn)}</div>
+          <div style="font-size:13.5px;color:var(--text-muted);">${escapeHtml(item.exampleZh)}</div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <button class="btn btn-primary" data-action="shadow-start">${ui.shadowListening ? '⏹️ 正在聆听，点击停止...' : '🎙️ 开始跟读发音检测'}</button>
+          <button class="btn btn-lime" data-action="shadow-start">${ui.shadowListening ? '正在聆听，点击停止...' : '开始跟读识别'}</button>
           <button class="btn" data-action="listen-next">下一句 →</button>
         </div>
-        ${!isRecognitionSupported() ? `<p style="font-size:13px;color:var(--text-muted);margin-top:10px;">提示：当前浏览器不支持语音识别，建议使用 Chrome/Edge，或点击播放反复跟读模仿语调。</p>` : ''}
         ${ui.shadowResult ? `<div class="detail-section" style="margin-top:14px;"><div class="detail-label">识别结果 · 匹配度 ${ui.shadowResult.score}%</div><div style="font-size:15px;margin-bottom:6px;">你读的是：<b>${escapeHtml(ui.shadowResult.transcript)}</b></div><div style="font-size:14px;">逐词对比：${ui.shadowResult.html}</div></div>` : ''}
       ` : `
         <form id="dictation-form">
@@ -682,10 +744,9 @@ function renderListening() {
         </form>
         ${ui.listenResult ? `
           <div class="detail-section" style="margin-top:16px;border-color:${ui.listenResult.score >= 85 ? 'var(--success)' : 'var(--warning)'};">
-            <div style="font-weight:700;margin-bottom:6px;color:${ui.listenResult.score >= 85 ? 'var(--success)' : 'var(--warning)'};">${ui.listenResult.score === 100 ? '🎉 完全正确！' : `准确率：${ui.listenResult.score}%`}</div>
+            <div style="font-weight:700;margin-bottom:6px;color:${ui.listenResult.score >= 85 ? 'var(--success)' : 'var(--warning)'};">${ui.listenResult.score === 100 ? '完全正确' : `准确率：${ui.listenResult.score}%`}</div>
             <div style="font-size:15px;margin-bottom:6px;">标准答案：${ui.listenResult.html}</div>
             <div style="font-size:13px;color:var(--text-muted);">中文：${escapeHtml(ui.listenMode === 'word' ? item.meaningZh : item.exampleZh)}</div>
-            <div style="font-size:13px;margin-top:6px;">🌱 词根：${escapeHtml(item.root)}</div>
           </div>
         ` : ''}
       `}
@@ -878,7 +939,7 @@ function renderAiTutor() {
           ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === provider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
         </select>
         <button class="btn btn-sm" data-action="ai-check-status">检测</button>
-        <button class="btn btn-sm btn-soft" data-tab="stats">填 Key</button>
+        <button class="btn btn-sm btn-soft" data-action="open-settings">配置 Key</button>
       </div>
     </div>
   `;
@@ -1002,66 +1063,97 @@ function openBulkImportModal() {
 
 function renderWordbook() {
   const all = store.getAllVocab();
+  const scopeBar = `
+    <div class="scroll-bar">
+      <div class="pill-group">
+        <button class="pill ${ui.wordbookScope === 'saved' ? 'active' : ''}" data-action="wb-scope" data-val="saved">生词本 (${store.state.wordbook.length})</button>
+        <button class="pill ${ui.wordbookScope === 'all' ? 'active' : ''}" data-action="wb-scope" data-val="all">全部 (${all.length})</button>
+        <button class="pill ${ui.wordbookScope === 'mistakes' ? 'active' : ''}" data-action="wb-scope" data-val="mistakes">错题 (${store.state.mistakes.length})</button>
+        <button class="pill ${ui.wordbookScope === 'slang' ? 'active' : ''}" data-action="wb-scope" data-val="slang">俚语 (${BUILTIN_SLANG.length})</button>
+        <button class="pill ${ui.wordbookScope === 'roots' ? 'active' : ''}" data-action="wb-scope" data-val="roots">词根 (${WORD_ROOTS.length})</button>
+      </div>
+    </div>
+  `;
+
+  if (ui.wordbookScope === 'slang') {
+    contentEl.innerHTML = scopeBar + '<div id="wb-sub-container"></div>';
+    const sub = document.getElementById('wb-sub-container');
+    const prevEl = contentEl.innerHTML;
+    renderSlang();
+    contentEl.innerHTML = scopeBar + contentEl.innerHTML;
+    return;
+  }
+  if (ui.wordbookScope === 'roots') {
+    renderRoots();
+    contentEl.innerHTML = scopeBar + contentEl.innerHTML;
+    return;
+  }
+
   const q = ui.wordbookSearch.trim().toLowerCase();
   const baseList = ui.wordbookScope === 'saved' ? all.filter((w) => store.isInWordbook(w.id)) : ui.wordbookScope === 'mistakes' ? all.filter((w) => store.state.mistakes.includes(w.id)) : all;
   const list = q ? baseList.filter((w) => w.word.toLowerCase().includes(q) || w.meaningZh.toLowerCase().includes(q) || (w.root || '').toLowerCase().includes(q)) : baseList;
   const shownList = list.slice(0, ui.wordbookLimit);
   const remaining = list.length - shownList.length;
 
+  const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+
   contentEl.innerHTML = `
-    <div class="toolbar">
-      <div class="pill-group">
-        <button class="pill ${ui.wordbookScope === 'saved' ? 'active' : ''}" data-action="wb-scope" data-val="saved">已收藏 (${store.state.wordbook.length})</button>
-        <button class="pill ${ui.wordbookScope === 'mistakes' ? 'active' : ''}" data-action="wb-scope" data-val="mistakes">错题本 (${store.state.mistakes.length})</button>
-        <button class="pill ${ui.wordbookScope === 'all' ? 'active' : ''}" data-action="wb-scope" data-val="all">全部词库 (${all.length})</button>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        ${store.state.wordbook.length > 0 ? `<button class="btn btn-soft btn-sm" data-action="study-wordbook">🧠 背生词本</button>` : ''}
-        <button class="btn btn-sm" data-action="open-bulk-import">📥 批量导入</button>
-        <button class="btn btn-primary btn-sm" data-action="open-add-word">＋ 添加单词</button>
+    ${scopeBar}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+      <span style="font-size:15px;font-weight:700;">${ui.wordbookScope === 'saved' ? '我的生词' : ui.wordbookScope === 'mistakes' ? '易错词' : '全部词汇'}</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        ${store.state.wordbook.length > 0 ? `<button class="text-action" style="color:var(--primary);font-weight:600;" data-action="study-wordbook">背生词</button>` : ''}
+        <button class="text-action" data-action="open-bulk-import">批量导入</button>
+        <button class="text-action" style="color:var(--primary);font-weight:600;" data-action="open-add-word">＋ 添加</button>
       </div>
     </div>
-    <div style="margin-bottom:14px;"><input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词、中文释义或词根..." /></div>
-    ${list.length === 0 ? `<div class="card" style="text-align:center;padding:36px 16px;"><div style="font-size:34px;margin-bottom:8px;">⭐</div><p style="margin:0 0 14px;color:var(--text-muted);">这里还没有词条。你可以从背单词或短文阅读中收藏，或点击上方批量导入/添加自定义单词。</p><button class="btn btn-primary" data-action="open-add-word">＋ 添加单词</button></div>` : `
+    <div style="margin-bottom:14px;"><input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词、释义或分类" /></div>
+    ${list.length === 0 ? `<div class="card" style="text-align:center;padding:36px 16px;"><p style="margin:0 0 14px;color:var(--text-muted);">这里还没有词条。你可以从学习或阅读中收藏，或点击上方添加自定义单词。</p><button class="btn btn-primary" data-action="open-add-word">＋ 添加单词</button></div>` : `
       <div class="word-list">
         ${shownList.map((w) => {
           const saved = store.isInWordbook(w.id);
           const isCustom = w.id.startsWith('custom-');
           const prog = store.state.progress[w.id];
-          const statusText = !prog ? '未学习' : prog.interval >= 6 ? '已掌握' : `复习间隔 ${prog.interval}天`;
+          const statusCls = !prog ? 'badge' : prog.interval >= 6 ? 'badge badge-daily' : 'badge badge-lime';
+          const statusText = !prog ? '未学习' : prog.interval >= 6 ? '已掌握' : '学习中';
+          const catTag = w.category === 'daily' ? '日常表达' : '雅思核心';
           return `
-            <div class="word-row">
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="font-size:18px;">${escapeHtml(w.word)}</strong>
-                  <span style="font-size:13px;color:var(--text-muted);">${escapeHtml(w.pos)} ${escapeHtml(w.phoneticUK || '')}</span>
-                  <span class="badge ${w.category === 'daily' ? 'badge-daily' : ''}">${escapeHtml(w.level || w.category)}</span>
-                  <span class="badge" style="background:var(--surface-2);color:var(--text-muted);">${statusText}</span>
+            <div class="word-card-clean">
+              <div class="word-card-main" data-action="lookup-word" data-word="${escapeHtml(w.word)}">
+                <div class="word-card-title">${escapeHtml(w.word)}</div>
+                <div class="word-card-sub">
+                  <span>${escapeHtml(w.meaningZh.split(/[；;]/)[0])}</span>
+                  <span class="badge">${escapeHtml(w.level || catTag)}</span>
                 </div>
-                <div style="margin-top:6px;font-weight:600;">${escapeHtml(w.meaningZh)}</div>
-                <div style="margin-top:4px;font-size:13px;color:var(--text-muted);">🌱 ${escapeHtml(w.root)}</div>
               </div>
-              <div style="display:flex;gap:6px;flex-shrink:0;">
-                <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(w.word)}" title="朗读">🔊</button>
-                <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(w.word)}" title="Qwen 精讲">🤖</button>
-                <button class="btn btn-sm ${saved ? 'btn-primary' : ''}" data-action="toggle-wordbook" data-id="${w.id}" title="收藏/取消">${saved ? '★' : '☆'}</button>
-                ${isCustom ? `<button class="btn btn-sm btn-danger" data-action="delete-custom" data-id="${w.id}" title="删除">🗑️</button>` : ''}
+              <div class="word-card-right">
+                <span class="${statusCls}">${statusText}</span>
+                <div class="word-card-actions">
+                  <button class="speaker-circle" data-action="speak-word" data-text="${escapeHtml(w.word)}" title="自然朗读">${speakerSvg}</button>
+                  ${isCustom
+                    ? `<button class="text-action danger" data-action="delete-custom" data-id="${w.id}">删除</button>`
+                    : `<button class="text-action" data-action="toggle-wordbook" data-id="${w.id}">${saved ? '移出' : '收藏'}</button>`
+                  }
+                </div>
               </div>
             </div>
           `;
         }).join('')}
       </div>
-      ${remaining > 0 ? `<div style="text-align:center;margin-top:16px;"><button class="btn btn-soft" data-action="wb-load-more">加载更多（还有 ${remaining} 个词）</button></div>` : ''}
+      ${remaining > 0 ? `<div style="text-align:center;margin-top:16px;"><button class="btn btn-soft" data-action="wb-load-more">加载更多（还有 ${remaining} 词）</button></div>` : ''}
     `}
   `;
 }
 
-function renderStats() {
+function renderSettingsDrawer() {
+  if (!drawerBodyEl) return;
   const stats = store.getStats();
-  const { accent, rate, dailyGoal, autoSpeak, theme, ollamaUrl, qwenModel } = store.state.settings;
+  const { accent, rate, dailyGoal, autoSpeak, theme, track, ollamaUrl, qwenModel } = store.state.settings;
+  const curProvider = store.state.settings.aiProvider || 'deepseek';
+  const curInfo = AI_PROVIDERS[curProvider] || AI_PROVIDERS.deepseek;
 
   const heatCells = [];
-  for (let i = 27; i >= 0; i--) {
+  for (let i = 20; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     const key = getTodayKey(d);
@@ -1071,77 +1163,71 @@ function renderStats() {
     heatCells.push(`<div class="heat-cell ${lvl}" title="${key}：完成 ${total} 次学习">${d.getDate()}</div>`);
   }
 
-  const masteredPct = Math.round((stats.mastered / Math.max(1, stats.totalWords)) * 100);
-  const learningPct = Math.round((stats.learning / Math.max(1, stats.totalWords)) * 100);
+  drawerBodyEl.innerHTML = `
+    <div class="drawer-section">
+      <div class="drawer-section-title">学习轨道与语言</div>
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:10px;">
+        <button class="pill ${(track || 'all') === 'all' ? 'active' : ''}" data-track="all">全部</button>
+        <button class="pill ${track === 'ielts' ? 'active' : ''}" data-track="ielts">雅思</button>
+        <button class="pill ${track === 'daily' ? 'active' : ''}" data-track="daily">日常</button>
+      </div>
+      <select class="select-input" id="lang-switcher" style="padding:8px 12px;font-size:13px;">
+        <option value="en" selected>English · 英语（已启用）</option>
+        <option value="ja">日本語 · 即将支持</option>
+        <option value="es">Español · 即将支持</option>
+      </select>
+    </div>
 
-  contentEl.innerHTML = `
-    <div class="stats-grid">
-      <div class="stat-card"><div class="stat-value">🔥 ${stats.streak}</div><div class="stat-label">连续打卡天数</div></div>
-      <div class="stat-card"><div class="stat-value">${stats.todayTotal} / ${stats.dailyGoal}</div><div class="stat-label">今日学习进度</div></div>
-      <div class="stat-card"><div class="stat-value">${stats.mastered} / ${stats.totalWords}</div><div class="stat-label">已掌握词汇</div></div>
-      <div class="stat-card"><div class="stat-value">${stats.accuracy}%</div><div class="stat-label">综合正确率</div></div>
+    <div class="drawer-section">
+      <div class="drawer-section-title">发音与外观</div>
+      <div class="form-group"><label>默认口音</label><select class="select-input" id="set-accent"><option value="en-GB" ${accent === 'en-GB' ? 'selected' : ''}>英式英语 (UK)</option><option value="en-US" ${accent === 'en-US' ? 'selected' : ''}>美式英语 (US)</option></select></div>
+      <div class="form-group"><label>默认语速</label><select class="select-input" id="set-rate"><option value="0.75" ${rate === 0.75 ? 'selected' : ''}>0.75x 慢速</option><option value="1" ${rate === 1 ? 'selected' : ''}>1.0x 常速</option><option value="1.2" ${rate === 1.2 ? 'selected' : ''}>1.2x 较快</option></select></div>
+      <div class="form-group"><label>界面主题</label><select class="select-input" id="set-theme"><option value="light" ${theme === 'light' ? 'selected' : ''}>浅色护眼</option><option value="dark" ${theme === 'dark' ? 'selected' : ''}>深色夜间</option></select></div>
+      <div class="form-group"><label>每日目标（次）</label><input class="text-input" type="number" min="5" max="200" id="set-daily-goal" value="${dailyGoal}" /></div>
+      <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" id="set-auto-speak" ${autoSpeak ? 'checked' : ''} /> 切词时自动朗读</label>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:18px;">
-      <div class="card">
-        <h3 style="margin:0 0 10px;">📈 词库掌握分布</h3>
-        <div style="font-size:13px;color:var(--text-muted);display:flex;justify-content:space-between;">
-          <span>已掌握 ${stats.mastered} · 学习中 ${stats.learning} · 未学 ${stats.unseen}</span>
-          <span>待复习 ${stats.dueCount}</span>
-        </div>
-        <div class="progress-track" style="height:12px;display:flex;"><div style="width:${masteredPct}%;background:var(--success);"></div><div style="width:${learningPct}%;background:var(--primary);"></div></div>
-        <div style="margin-top:14px;font-size:13px;color:var(--text-muted);">累计学习 <b>${stats.activeDays} 天</b> · 已读短文 <b>${stats.readArticlesCount}/${BUILTIN_ARTICLES.length}</b> · 生词本 <b>${stats.wordbookCount}</b> · 易错词 <b>${stats.mistakesCount}</b></div>
+
+    <div class="drawer-section">
+      <div class="drawer-section-title">AI 外教模型配置</div>
+      <div class="form-group">
+        <label>AI 服务商</label>
+        <select class="select-input" id="set-ai-provider">
+          ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === curProvider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+        </select>
       </div>
-      <div class="card">
-        <h3 style="margin:0 0 4px;">📅 近 28 天学习日历</h3>
-        <div style="font-size:12px;color:var(--text-muted);">颜色越深代表当天学习量越多</div>
-        <div class="heatmap">${heatCells.join('')}</div>
-      </div>
-    </div>
-    <div class="card" style="margin-bottom:18px;">
-      <h3 style="margin:0 0 8px;">AI 外教模型配置（DeepSeek / 豆包 / Gemini / 通义千问 / 本地 Ollama）</h3>
-      <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">
-        手机端推荐使用 <b>DeepSeek</b>、<b>豆包</b> 或 <b>Google Gemini</b>（API Key 仅保存在本机，不会上传）；填完后点击「保存并测试连接」即可验证是否通畅。
-      </p>
-      <div class="settings-grid">
-        <div class="form-group">
-          <label>AI 服务商</label>
-          <select class="select-input" id="set-ai-provider">
-            ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === (store.state.settings.aiProvider || 'deepseek') ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
-          </select>
-        </div>
-        ${(store.state.settings.aiProvider || 'deepseek') === 'ollama' ? `
-          <div class="form-group"><label>Ollama 服务地址</label><input class="text-input" id="set-ollama-url" value="${escapeHtml(ollamaUrl)}" placeholder="http://127.0.0.1:11434" /></div>
-          <div class="form-group"><label>本地 Qwen 模型名称</label><input class="text-input" id="set-qwen-model" value="${escapeHtml(qwenModel)}" placeholder="qwen2.5:7b" /></div>
-        ` : `
-          <div class="form-group"><label>API Key（仅存本机）</label><input class="text-input" type="password" id="set-cloud-key" value="${escapeHtml(getProviderKey(store.state.settings, store.state.settings.aiProvider || 'deepseek'))}" placeholder="粘贴你的 API Key (如 sk-...)" /></div>
-          <div class="form-group"><label>模型名称（如 deepseek-chat / gemini-2.5-flash）</label><input class="text-input" id="set-cloud-model" value="${escapeHtml(store.state.settings.cloudModel || (AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.deepseek).defaultModel)}" /></div>
-          <div class="form-group"><label>API Base URL（OpenAI 兼容）</label><input class="text-input" id="set-cloud-url" value="${escapeHtml(store.state.settings.cloudBaseUrl || (AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.deepseek).baseUrl)}" /></div>
-        `}
-      </div>
-      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">${escapeHtml((AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.deepseek).keyHint)}</div>
+      ${curProvider === 'ollama' ? `
+        <div class="form-group"><label>Ollama 地址</label><input class="text-input" id="set-ollama-url" value="${escapeHtml(ollamaUrl)}" placeholder="http://127.0.0.1:11434" /></div>
+        <div class="form-group"><label>本地模型名称</label><input class="text-input" id="set-qwen-model" value="${escapeHtml(qwenModel)}" placeholder="qwen2.5:7b" /></div>
+      ` : `
+        <div class="form-group"><label>API Key（仅存本机）</label><input class="text-input" type="password" id="set-cloud-key" value="${escapeHtml(getProviderKey(store.state.settings, curProvider))}" placeholder="粘贴 API Key (如 sk-...)" /></div>
+        <div class="form-group"><label>模型名称</label><input class="text-input" id="set-cloud-model" value="${escapeHtml(store.state.settings.cloudModel || curInfo.defaultModel)}" /></div>
+        <div class="form-group"><label>API Base URL</label><input class="text-input" id="set-cloud-url" value="${escapeHtml(store.state.settings.cloudBaseUrl || curInfo.baseUrl)}" /></div>
+      `}
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">${escapeHtml(curInfo.keyHint)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" data-action="ai-live-test">保存并测试连接</button>
-        <button class="btn btn-sm" data-action="ai-setup-guide">本地 Ollama 指南</button>
+        <button class="btn btn-sm" data-action="ai-setup-guide">本地指南</button>
       </div>
     </div>
-    <div class="card" style="margin-bottom:18px;">
-      <h3 style="margin:0 0 10px;">⚙️ 学习偏好设置</h3>
-      <div class="settings-grid">
-        <div class="form-group"><label>每日学习目标（次）</label><input class="text-input" type="number" min="5" max="200" id="set-daily-goal" value="${dailyGoal}" /></div>
-        <div class="form-group"><label>默认发音口音</label><select class="select-input" id="set-accent"><option value="en-GB" ${accent === 'en-GB' ? 'selected' : ''}>🇬🇧 英式英语 (UK)</option><option value="en-US" ${accent === 'en-US' ? 'selected' : ''}>🇺🇸 美式英语 (US)</option></select></div>
-        <div class="form-group"><label>默认朗读语速</label><select class="select-input" id="set-rate"><option value="0.75" ${rate === 0.75 ? 'selected' : ''}>0.75x 慢速</option><option value="1" ${rate === 1 ? 'selected' : ''}>1.0x 正常</option><option value="1.2" ${rate === 1.2 ? 'selected' : ''}>1.2x 较快</option></select></div>
-        <div class="form-group"><label>界面主题</label><select class="select-input" id="set-theme"><option value="light" ${theme === 'light' ? 'selected' : ''}>☀️ 浅色模式</option><option value="dark" ${theme === 'dark' ? 'selected' : ''}>🌙 深色模式</option></select></div>
+
+    <div class="drawer-section">
+      <div class="drawer-section-title">学习统计</div>
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-value">${stats.streak} 天</div><div class="stat-label">连续打卡</div></div>
+        <div class="stat-card"><div class="stat-value">${stats.todayTotal}/${stats.dailyGoal}</div><div class="stat-label">今日进度</div></div>
+        <div class="stat-card"><div class="stat-value">${stats.mastered}</div><div class="stat-label">已掌握词汇</div></div>
+        <div class="stat-card"><div class="stat-value">${stats.accuracy}%</div><div class="stat-label">综合正确率</div></div>
       </div>
-      <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;margin-top:4px;"><input type="checkbox" id="set-auto-speak" ${autoSpeak ? 'checked' : ''} /> 切换新单词时自动朗读发音</label>
+      <div class="heatmap">${heatCells.join('')}</div>
     </div>
-    <div class="card">
-      <h3 style="margin:0 0 6px;">💾 学习数据管理（电脑 / 手机同步与备份）</h3>
-      <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">所有学习进度、打卡记录、生词本与自定义词条均保存在本地，支持随时导出 JSON 备份文件并在手机或电脑间恢复。</p>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;">
-        <button class="btn btn-primary" data-action="export-data">📤 导出备份 (.json)</button>
-        <label class="btn" style="cursor:pointer;">📥 导入备份恢复<input type="file" accept="application/json,.json" id="import-file-input" style="display:none;" /></label>
-        <button class="btn" data-action="open-install-guide">📲 手机 / 电脑安装指南</button>
-        <button class="btn btn-danger" data-action="reset-progress">🗑️ 重置学习进度</button>
+
+    <div class="drawer-section">
+      <div class="drawer-section-title">数据备份与管理</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <button class="btn btn-sm btn-primary" data-action="export-data">导出备份</button>
+        <label class="btn btn-sm" style="cursor:pointer;">导入恢复<input type="file" accept="application/json,.json" id="import-file-input" style="display:none;" /></label>
+        <button class="btn btn-sm" data-action="open-install-guide">安装指南</button>
+        <button class="btn btn-sm btn-danger" data-action="reset-progress">重置进度</button>
       </div>
     </div>
   `;
@@ -1172,13 +1258,11 @@ function openQwenSetupGuide() {
 function render() {
   syncHeaderAndTheme();
   if (ui.tab === 'vocab') renderVocab();
-  else if (ui.tab === 'roots') renderRoots();
-  else if (ui.tab === 'slang') renderSlang();
   else if (ui.tab === 'listening') renderListening();
   else if (ui.tab === 'reading') renderReading();
   else if (ui.tab === 'ai') renderAiTutor();
   else if (ui.tab === 'wordbook') renderWordbook();
-  else if (ui.tab === 'stats') renderStats();
+  if (ui.drawerOpen) renderSettingsDrawer();
 }
 
 document.addEventListener('click', async (e) => {
@@ -1192,7 +1276,56 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const action = el.dataset.action;
 
-  if (action === 'speak-word') speak(el.dataset.text);
+  if (action === 'open-settings') openSettingsDrawer();
+  else if (action === 'free-speak') {
+    const txt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
+    if (!txt) { showToast('请先输入或说出任意英文句子'); return; }
+    ui.freeSentence = txt;
+    speak(txt);
+  } else if (action === 'free-speak-slow') {
+    const txt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
+    if (!txt) { showToast('请先输入或说出任意英文句子'); return; }
+    ui.freeSentence = txt;
+    speakText(txt, { accent: store.state.settings.accent, rate: 0.72 });
+  } else if (action === 'free-clear') {
+    ui.freeSentence = ''; ui.freeRecResult = null; render();
+  } else if (action === 'free-preset') {
+    ui.freeSentence = el.dataset.text || '';
+    ui.freeRecResult = null;
+    render();
+    speak(ui.freeSentence);
+  } else if (action === 'free-use-transcript') {
+    ui.freeSentence = el.dataset.text || '';
+    render();
+  } else if (action === 'free-ai-polish') {
+    const txt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
+    if (!txt) { showToast('请先输入一句英文'); return; }
+    ui.freeSentence = txt;
+    ui.aiWritingInput = txt;
+    ui.aiSubTab = 'writing';
+    setTab('ai');
+  } else if (action === 'free-rec-start') {
+    if (ui.freeListening && ui.activeRecognition) { ui.activeRecognition.stop(); ui.freeListening = false; render(); return; }
+    const targetTxt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
+    ui.freeSentence = targetTxt;
+    ui.freeListening = true; ui.freeRecResult = null; render();
+    ui.activeRecognition = startRecognition({
+      accent: store.state.settings.accent,
+      onResult: ({ transcript }) => {
+        if (targetTxt) {
+          const cmp = compareTextWords(targetTxt, transcript);
+          ui.freeRecResult = { transcript, score: cmp.score, html: cmp.html };
+        } else {
+          ui.freeSentence = transcript;
+          ui.freeRecResult = { transcript, score: null, html: '' };
+        }
+        store.logListening(true, 'free-speech');
+        render();
+      },
+      onError: (msg) => showToast(msg),
+      onEnd: () => { ui.freeListening = false; ui.activeRecognition = null; render(); }
+    });
+  } else if (action === 'speak-word') speak(el.dataset.text);
   else if (action === 'speak-example') speakExampleAudio('examples', el.dataset.id, el.dataset.text);
   else if (action === 'speak-example-slow') speakExampleAudio('examples', el.dataset.id, el.dataset.text, 0.72);
   else if (action === 'speak-slang-ex') speakExampleAudio('slang', el.dataset.id, el.dataset.text);
@@ -1479,15 +1612,16 @@ document.addEventListener('input', (e) => {
     ui.wordbookSearch = e.target.value; renderWordbook();
     const el = document.getElementById('wb-search-input');
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  } else if (e.target.id === 'free-sentence-input') {
+    ui.freeSentence = e.target.value;
   } else if (e.target.id === 'root-search-input') {
-    ui.rootSearch = e.target.value; renderRoots();
+    ui.rootSearch = e.target.value; renderWordbook();
     const el = document.getElementById('root-search-input');
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   } else if (e.target.id === 'slang-search-input') {
-    ui.slangSearch = e.target.value; renderSlang();
+    ui.slangSearch = e.target.value; renderWordbook();
     const el = document.getElementById('slang-search-input');
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
-  }
   } else if (e.target.id === 'set-cloud-key') {
     const pid = store.state.settings.aiProvider || 'deepseek';
     const k = e.target.value.trim();
@@ -1552,20 +1686,10 @@ document.addEventListener('change', (e) => {
   }
 });
 
-accentBtn.addEventListener('click', () => {
-  const next = store.state.settings.accent === 'en-GB' ? 'en-US' : 'en-GB';
-  store.updateSettings({ accent: next });
-  showToast(next === 'en-GB' ? '已切换为英式发音 (UK)' : '已切换为美式发音 (US)');
-  render();
-});
-
-themeBtn.addEventListener('click', () => {
-  store.updateSettings({ theme: store.state.settings.theme === 'dark' ? 'light' : 'dark' });
-  syncHeaderAndTheme();
-});
-
-document.getElementById('btn-install-sidebar').addEventListener('click', handleInstallClick);
-document.getElementById('btn-install-top').addEventListener('click', handleInstallClick);
+document.getElementById('btn-open-settings')?.addEventListener('click', openSettingsDrawer);
+document.getElementById('btn-open-settings-side')?.addEventListener('click', openSettingsDrawer);
+document.getElementById('drawer-close')?.addEventListener('click', closeSettingsDrawer);
+drawerBackdrop?.addEventListener('click', (e) => { if (e.target === drawerBackdrop) closeSettingsDrawer(); });
 document.getElementById('modal-close').addEventListener('click', closeModal);
 modalBackdrop.addEventListener('click', (e) => { if (e.target === modalBackdrop) closeModal(); });
 
