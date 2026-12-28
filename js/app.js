@@ -210,7 +210,6 @@ function setTab(tab) {
   });
 
   if (tab === 'ai') {
-    if (!ui.aiMessages.length) resetAiScenario(ui.aiScenarioId);
     if (!ui.aiStatus.checked) refreshQwenStatus(false);
   }
   render();
@@ -347,9 +346,7 @@ function renderVocab() {
       <div class="pill-group">
         ${[['flashcard', '背词'], ['choice', '选义'], ['spelling', '拼写']].map(([val, label]) => `<button class="pill ${ui.vocabMode === val ? 'active' : ''}" data-action="vocab-mode" data-val="${val}">${label}</button>`).join('')}
       </div>
-      <button class="chip-btn ${ui.vocabFilter === 'wordbook' ? 'active' : ''}" data-action="vocab-filter" data-val="${ui.vocabFilter === 'wordbook' ? (store.state.settings.track || 'all') : 'wordbook'}">生词 ${store.state.wordbook.length}</button>
-      <button class="chip-btn ${ui.vocabFilter === 'mistakes' ? 'active' : ''}" data-action="vocab-filter" data-val="${ui.vocabFilter === 'mistakes' ? (store.state.settings.track || 'all') : 'mistakes'}">错题 ${store.state.mistakes.length}</button>
-      <button class="chip-btn" data-tab="roots">词根</button>
+      <span style="font-size:12.5px;color:var(--text-muted);white-space:nowrap;">今日 ${stats.todayTotal} / ${stats.dailyGoal}</span>
     </div>
   `;
 
@@ -655,15 +652,15 @@ function renderListening() {
       ${topControls}
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
-          <span class="badge badge-lime">${accent === 'en-GB' ? '英式自然语音' : '美式自然语音'} · ${rate}x</span>
+          <span class="badge badge-primary">${accent === 'en-GB' ? '英式自然语音' : '美式自然语音'} · ${rate}x</span>
           <button class="text-action" data-action="free-clear">清空</button>
         </div>
-        <textarea class="textarea" id="free-sentence-input" rows="4" placeholder="输入或粘贴任意英文句子（或直接点下方麦克风说出你想练的英语）...">${escapeHtml(ui.freeSentence)}</textarea>
+        <textarea class="textarea" id="free-sentence-input" rows="4" placeholder="输入或粘贴任意英文句子，或点下方语音识别直接开口说...">${escapeHtml(ui.freeSentence)}</textarea>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-          <button class="btn btn-primary" data-action="free-speak">自然朗读</button>
-          <button class="btn" data-action="free-speak-slow">0.75x 慢速</button>
-          <button class="btn btn-lime" data-action="free-rec-start">${ui.freeListening ? '正在聆听，点击停止...' : '语音识别 / 跟读'}</button>
-          <button class="btn btn-soft" data-action="free-ai-polish">AI 润色此句</button>
+          <button class="btn btn-primary" data-action="free-speak">朗读</button>
+          <button class="btn" data-action="free-speak-slow">慢速</button>
+          <button class="btn btn-soft" data-action="free-rec-start">${ui.freeListening ? '聆听中，点击停止' : '语音识别'}</button>
+          <button class="btn" data-action="free-ai-polish">AI 润色</button>
         </div>
         ${ui.freeRecResult ? `
           <div class="detail-section" style="margin-top:14px;">
@@ -891,12 +888,9 @@ function renderReading() {
 
   const filtered = BUILTIN_ARTICLES.filter((a) => ui.readingFilter === 'all' || a.category === ui.readingFilter);
   contentEl.innerHTML = `
-    <div class="toolbar">
-      <div class="pill-group">${[['all', `全部短文 (${BUILTIN_ARTICLES.length})`], ['ielts', `雅思阅读 (${BUILTIN_ARTICLES.filter((a) => a.category === 'ielts').length})`], ['daily', `日常与俚语 (${BUILTIN_ARTICLES.filter((a) => a.category === 'daily').length})`]].map(([val, label]) => `<button class="pill ${ui.readingFilter === val ? 'active' : ''}" data-action="reading-filter" data-val="${val}">${label}</button>`).join('')}</div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <span style="font-size:13px;color:var(--text-muted);">已读 ${store.state.readArticles.length} / ${BUILTIN_ARTICLES.length} 篇</span>
-        <button class="btn btn-sm btn-soft" data-action="reading-ai-new">✨ 让 Qwen 再写一篇</button>
-      </div>
+    <div class="scroll-bar">
+      <div class="pill-group">${[['all', `全部 (${BUILTIN_ARTICLES.length})`], ['ielts', '雅思'], ['daily', '日常']].map(([val, label]) => `<button class="pill ${ui.readingFilter === val ? 'active' : ''}" data-action="reading-filter" data-val="${val}">${label}</button>`).join('')}</div>
+      <span style="font-size:12.5px;color:var(--text-muted);white-space:nowrap;">已读 ${store.state.readArticles.length}/${BUILTIN_ARTICLES.length}</span>
     </div>
     <div class="article-grid">
       ${filtered.map((art) => {
@@ -905,14 +899,13 @@ function renderReading() {
           <div class="card article-card" data-action="open-article" data-id="${art.id}">
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-                <span class="badge ${art.category === 'daily' ? 'badge-daily' : ''}">${escapeHtml(art.tag)}</span>
-                <span style="font-size:12px;color:var(--text-muted);">${done ? '✅ 已读' : art.readTime}</span>
+                <span class="badge ${art.category === 'daily' ? 'badge-primary' : ''}">${escapeHtml(art.tag)}</span>
+                <span style="font-size:12px;color:var(--text-muted);">${done ? '已读' : art.readTime}</span>
               </div>
               <h3 style="margin:0 0 6px;font-size:17px;">${escapeHtml(art.title)}</h3>
               <div style="font-size:14px;font-weight:600;color:var(--primary);margin-bottom:8px;">${escapeHtml(art.titleZh)}</div>
               <p style="margin:0;font-size:13px;color:var(--text-muted);">${escapeHtml(art.summary)}</p>
             </div>
-            <div style="font-size:13px;font-weight:700;color:var(--primary);">开始阅读与测验 →</div>
           </div>
         `;
       }).join('')}
@@ -922,86 +915,72 @@ function renderReading() {
 
 function renderAiTutor() {
   const s = store.state.settings;
-  const provider = s.aiProvider || 'doubao';
-  const pInfo = AI_PROVIDERS[provider] || AI_PROVIDERS.doubao;
-  const { connected, error } = ui.aiStatus;
-  const activeScenario = AI_SCENARIOS.find((sc) => sc.id === ui.aiScenarioId) || AI_SCENARIOS[0];
+  const provider = s.aiProvider || 'deepseek';
+  const hasKey = provider === 'ollama' ? true : Boolean(getProviderKey(s, provider));
   const modelLabel = getActiveModelLabel();
 
-  const statusBar = `
-    <div class="ai-status-bar">
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1;">
-        <span style="white-space:nowrap;"><span class="status-dot ${connected ? 'online' : 'offline'}"></span><b>${connected ? 'AI 就绪' : '待配置'}</b></span>
-        <span style="color:var(--text-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${connected ? escapeHtml(modelLabel) : escapeHtml(error || pInfo.keyHint)}</span>
-      </div>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;margin-top:4px;">
-        <select class="select-input" id="ai-provider-quick-select" style="flex:1;min-width:140px;padding:6px 10px;font-size:12.5px;">
-          ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === provider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
-        </select>
-        <button class="btn btn-sm" data-action="ai-check-status">检测</button>
-        <button class="btn btn-sm btn-soft" data-action="open-settings">配置 Key</button>
-      </div>
+  const speakerIco = `<svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
+  const copyIco = `<svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+  const micIco = `<svg class="ico" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`;
+  const sendIco = `<svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`;
+
+  const starters = [
+    { label: '自由英语闲聊', prompt: "Hi! Let's have a casual English conversation. Please ask me a fun opening question and gently correct my mistakes." },
+    { label: '模拟雅思口语', prompt: 'Please act as an IELTS Speaking examiner and start a Part 1 interview with me.' },
+    { label: '帮我润色英文', prompt: 'I want you to polish my English sentences into more natural, Band 7.5+ expressions. Ready?' }
+  ];
+
+  const keyBanner = !hasKey
+    ? `<div class="gemini-key-banner" data-action="open-settings"><span>尚未配置 AI API Key（${escapeHtml(AI_PROVIDERS[provider]?.name || 'AI')}）</span><b>去设置 →</b></div>`
+    : '';
+
+  const hasMsgs = ui.aiMessages.length > 0;
+  const topBar = hasMsgs
+    ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+         <span style="font-size:12px;color:var(--text-muted);">${escapeHtml(modelLabel)}</span>
+         <button class="text-action" data-action="ai-new-chat">＋ 新对话</button>
+       </div>`
+    : '';
+
+  const feedHtml = !hasMsgs
+    ? `<div class="gemini-empty">
+         <h2 class="gemini-greeting">Hi，想聊点什么？</h2>
+         <p class="gemini-sub">直接用英语对话、让我扮演任何角色，或发一段英文让我润色</p>
+         <div class="gemini-starters">
+           ${starters.map((st) => `<button class="starter-chip" data-action="ai-starter" data-prompt="${escapeHtml(st.prompt)}">${escapeHtml(st.label)}</button>`).join('')}
+         </div>
+       </div>`
+    : `<div class="gemini-feed" id="ai-chat-box">
+         ${ui.aiMessages.map((m, idx) => m.role === 'user'
+           ? `<div class="gemini-msg-user">${escapeHtml(m.content)}</div>`
+           : `<div class="gemini-msg-ai">
+                <div>${escapeHtml(m.content)}</div>
+                <div class="gemini-msg-actions">
+                  <button class="gemini-act-btn" data-action="speak-ai-msg" data-idx="${idx}">${speakerIco}<span>朗读</span></button>
+                  <button class="gemini-act-btn" data-action="copy-ai-msg" data-idx="${idx}">${copyIco}<span>复制</span></button>
+                </div>
+              </div>`
+         ).join('')}
+         ${ui.aiBusy ? `<div class="gemini-msg-ai" style="color:var(--text-muted);">正在思考...</div>` : ''}
+       </div>`;
+
+  contentEl.innerHTML = `
+    <div class="gemini-chat-wrap">
+      ${keyBanner}
+      ${topBar}
+      ${feedHtml}
+    </div>
+    <div class="gemini-composer-dock">
+      <form class="gemini-composer" id="ai-chat-form">
+        <input class="gemini-input" id="ai-chat-input" placeholder="问我任何英语问题，或直接开口说..." autocomplete="off" ${ui.aiBusy ? 'disabled' : ''} />
+        ${isRecognitionSupported() ? `<button class="composer-circle ${ui.aiVoiceListening ? 'recording' : ''}" type="button" data-action="ai-voice-input" title="语音输入" ${ui.aiBusy ? 'disabled' : ''}>${micIco}</button>` : ''}
+        <button class="composer-circle composer-send" type="submit" title="发送" ${ui.aiBusy ? 'disabled' : ''}>${sendIco}</button>
+      </form>
     </div>
   `;
-
-  const subNav = `
-    <div class="scroll-bar">
-      <div class="pill-group">
-        ${[['chat', '情景口语'], ['writing', '作文批改'], ['generator', '定制短文']].map(([val, label]) => `<button class="pill ${ui.aiSubTab === val ? 'active' : ''}" data-action="ai-subtab" data-val="${val}">${label}</button>`).join('')}
-      </div>
-    </div>
-  `;
-
-  let bodyHtml = '';
-  if (ui.aiSubTab === 'chat') {
-    bodyHtml = `
-      <div class="card">
-        <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <select class="select-input" id="ai-scenario-select" style="max-width:320px;font-size:14px;">${AI_SCENARIOS.map((s) => `<option value="${s.id}" ${s.id === activeScenario.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select>
-          <button class="btn btn-sm" data-action="ai-reset-chat">🔄 重新开始对话</button>
-        </div>
-        <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">${escapeHtml(activeScenario.desc)}</p>
-        <div class="chat-box" id="ai-chat-box">
-          ${ui.aiMessages.map((m, idx) => `<div class="chat-msg ${m.role}"><div>${escapeHtml(m.content)}</div>${m.role === 'assistant' ? `<div style="margin-top:8px;"><button class="btn btn-sm" data-action="speak-ai-msg" data-idx="${idx}">🔊 朗读英文部分</button></div>` : ''}</div>`).join('')}
-          ${ui.aiBusy ? `<div class="chat-msg assistant" style="color:var(--text-muted);">🤖 ${escapeHtml(modelLabel)} 正在思考回复...</div>` : ''}
-        </div>
-        <form id="ai-chat-form" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input class="text-input" id="ai-chat-input" style="flex:1;min-width:200px;" placeholder="用英文回复外教（也可点击右侧麦克风直接说英语）..." ${ui.aiBusy ? 'disabled' : ''} />
-          ${isRecognitionSupported() ? `<button class="btn" type="button" data-action="ai-voice-input" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiVoiceListening ? '⏹️ 停止说话' : '🎙️ 语音输入'}</button>` : ''}
-          <button class="btn btn-primary" type="submit" ${ui.aiBusy ? 'disabled' : ''}>发送</button>
-        </form>
-      </div>
-    `;
-  } else if (ui.aiSubTab === 'writing') {
-    bodyHtml = `
-      <div class="card">
-        <h3 style="margin:0 0 6px;">✍️ 雅思作文 / 日常英文句子精批</h3>
-        <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">输入你写的英语句子或雅思段落，本地 Qwen 将为你估算雅思分数段、逐句改错，并给出 Band 7.5+ 地道升级版。</p>
-        <form id="ai-writing-form">
-          <div class="form-group"><textarea class="textarea" id="ai-writing-input" rows="5" placeholder="例如：Nowadays, many people think smartphone is very convenient, but it also make people feel tired and waste many time...">${escapeHtml(ui.aiWritingInput)}</textarea></div>
-          <button class="btn btn-primary" type="submit" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiBusy ? '🤖 本地 Qwen 批改中...' : '🚀 让 Qwen 批改并润色'}</button>
-        </form>
-        ${ui.aiWritingResult ? `<div class="ai-response-box">${escapeHtml(ui.aiWritingResult)}</div>` : ''}
-      </div>
-    `;
-  } else {
-    bodyHtml = `
-      <div class="card">
-        <h3 style="margin:0 0 6px;">✨ AI 定制双语阅读短文</h3>
-        <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">输入任意你感兴趣的话题（或一键用你的生词本出题），让本地 Qwen 为你量身定制一篇雅思或日常双语短文。</p>
-        <form id="ai-gen-form" style="display:flex;gap:10px;flex-wrap:wrap;">
-          <input class="text-input" id="ai-gen-topic" value="${escapeHtml(ui.aiGenTopic)}" style="flex:1;min-width:220px;" placeholder="例如：AI in healthcare / 在伦敦点咖啡 / 环保与城市交通" />
-          <button class="btn btn-soft" type="button" data-action="ai-gen-from-wordbook" ${ui.aiBusy ? 'disabled' : ''}>⭐ 用我的生词本出短文</button>
-          <button class="btn btn-primary" type="submit" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiBusy ? '生成中...' : '✨ 生成双语短文'}</button>
-        </form>
-        ${ui.aiGenResult ? `<div style="margin-top:12px;"><button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(ui.aiGenResult.replace(/[\u4e00-\u9fa5]/g, ''))}">🔊 朗读英文内容</button></div><div class="ai-response-box">${escapeHtml(ui.aiGenResult)}</div>` : ''}
-      </div>
-    `;
+  if (hasMsgs) {
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   }
-
-  contentEl.innerHTML = statusBar + subNav + bodyHtml;
-  const chatBox = document.getElementById('ai-chat-box');
-  if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
 }
 
 function openWordLookupModal(rawWord) {
@@ -1114,7 +1093,7 @@ function renderWordbook() {
           const saved = store.isInWordbook(w.id);
           const isCustom = w.id.startsWith('custom-');
           const prog = store.state.progress[w.id];
-          const statusCls = !prog ? 'badge' : prog.interval >= 6 ? 'badge badge-daily' : 'badge badge-lime';
+          const statusCls = !prog ? 'badge' : prog.interval >= 6 ? 'badge badge-success' : 'badge badge-primary';
           const statusText = !prog ? '未学习' : prog.interval >= 6 ? '已掌握' : '学习中';
           const catTag = w.category === 'daily' ? '日常表达' : '雅思核心';
           return `
@@ -1301,9 +1280,19 @@ document.addEventListener('click', async (e) => {
     const txt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
     if (!txt) { showToast('请先输入一句英文'); return; }
     ui.freeSentence = txt;
-    ui.aiWritingInput = txt;
-    ui.aiSubTab = 'writing';
     setTab('ai');
+    sendGeminiMessage(`请帮我润色并地道升级这句英文（指出语法或搭配问题，并给出更自然的表达）：\n"${txt}"`);
+  } else if (action === 'ai-new-chat') {
+    ui.aiMessages = [];
+    render();
+  } else if (action === 'ai-starter') {
+    const prompt = el.dataset.prompt || '';
+    if (prompt) sendGeminiMessage(prompt);
+  } else if (action === 'copy-ai-msg') {
+    const msg = ui.aiMessages[Number(el.dataset.idx)];
+    if (msg && navigator.clipboard) {
+      navigator.clipboard.writeText(msg.content).then(() => showToast('已复制')).catch(() => {});
+    }
   } else if (action === 'free-rec-start') {
     if (ui.freeListening && ui.activeRecognition) { ui.activeRecognition.stop(); ui.freeListening = false; render(); return; }
     const targetTxt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
@@ -1521,6 +1510,36 @@ async function runAiArticleGenerator(topic) {
   }
 }
 
+async function sendGeminiMessage(text) {
+  const clean = String(text || '').trim();
+  if (!clean || ui.aiBusy) return;
+  ui.aiMessages.push({ role: 'user', content: clean });
+  ui.aiBusy = true;
+  render();
+  try {
+    const systemPrompt =
+      'You are LexiFlow AI, a warm, concise, native-level English tutor and conversation partner (similar to Gemini). ' +
+      'Adapt naturally to whatever the user asks: free English conversation, roleplay (interviewer, barista, IELTS examiner, etc.), writing polishing, grammar explanation, or reading practice. ' +
+      'When chatting in English, reply naturally first, then optionally add a brief, friendly Chinese tip (1-2 lines) only when helpful.';
+    const reply = await askAi({
+      settings: store.state.settings,
+      messages: [{ role: 'system', content: systemPrompt }, ...ui.aiMessages.slice(-12)],
+      temperature: 0.7
+    });
+    ui.aiMessages.push({ role: 'assistant', content: reply });
+    store.logAiPractice();
+    if (store.state.settings.autoSpeak) {
+      const eng = reply.split(/💡|表达点评|地道小贴士|实用表达|小贴士/)[0].trim();
+      if (eng) speak(eng);
+    }
+  } catch (err) {
+    ui.aiMessages.push({ role: 'assistant', content: `连接失败：${err.message}\n\n请点击右上角设置按钮检查 API Key 与模型配置。` });
+  } finally {
+    ui.aiBusy = false;
+    render();
+  }
+}
+
 document.addEventListener('submit', async (e) => {
   if (e.target.id === 'spelling-form') {
     e.preventDefault();
@@ -1557,28 +1576,11 @@ document.addEventListener('submit', async (e) => {
     closeModal(); showToast(count > 0 ? `成功批量导入 ${count} 个单词到生词本！` : '未识别到有效词条，请检查格式'); render();
   } else if (e.target.id === 'ai-chat-form') {
     e.preventDefault();
-    const text = document.getElementById('ai-chat-input')?.value.trim();
+    const inputEl = document.getElementById('ai-chat-input');
+    const text = inputEl?.value.trim();
     if (!text || ui.aiBusy) return;
-    ui.aiMessages.push({ role: 'user', content: text });
-    ui.aiBusy = true; render();
-    try {
-      const scenario = AI_SCENARIOS.find((s) => s.id === ui.aiScenarioId) || AI_SCENARIOS[0];
-      const reply = await askAi({
-        settings: store.state.settings,
-        messages: [{ role: 'system', content: scenario.system }, ...ui.aiMessages.slice(-10)],
-        temperature: 0.7
-      });
-      ui.aiMessages.push({ role: 'assistant', content: reply });
-      store.logAiPractice();
-      if (store.state.settings.autoSpeak) {
-        const eng = reply.split(/💡|表达点评|地道小贴士|实用表达|职场加分/)[0].trim();
-        if (eng) speak(eng);
-      }
-    } catch (err) {
-      ui.aiMessages.push({ role: 'assistant', content: `⚠️ AI 请求失败：${err.message}\n请前往「数据与设置」选择豆包 / Gemini / 阿里云 Qwen 并填入 API Key，或在电脑运行本地 Ollama。` });
-    } finally {
-      ui.aiBusy = false; render();
-    }
+    if (inputEl) inputEl.value = '';
+    await sendGeminiMessage(text);
   } else if (e.target.id === 'ai-writing-form') {
     e.preventDefault();
     const text = document.getElementById('ai-writing-input')?.value.trim() || '';
