@@ -1,0 +1,18 @@
+{
+  "name": "lexiflow-english",
+  "version": "1.0.0",
+  "description": "LexiFlow 英语学习软件：7,300+ 雅思与日常词库、词根词缀、俚语、双语阅读、多模型 AI 外教（豆包 / Gemini / 通义千问 / 本地 Ollama）",
+  "private": true,
+  "scripts": {
+    "start": "node server.js --open",
+    "build:www": "node scripts/prepare-www.js",
+    "cap:sync": "npm run build:www && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

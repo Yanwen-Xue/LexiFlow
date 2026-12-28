@@ -1,0 +1,14 @@
+{
+  "appId": "com.yanwenxue.lexiflow",
+  "appName": "LexiFlow",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}
