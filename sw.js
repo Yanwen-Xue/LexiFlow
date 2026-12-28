@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lexiflow-v10';
+const CACHE_NAME = 'lexiflow-v11';
 const ASSETS = [
   './',
   './index.html',

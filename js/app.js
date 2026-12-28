@@ -342,11 +342,10 @@ function renderVocab() {
   const dailyPct = Math.min(100, Math.round((stats.todayTotal / Math.max(1, stats.dailyGoal)) * 100));
 
   const compactBar = `
-    <div class="scroll-bar">
-      <div class="pill-group">
+    <div style="margin-bottom:12px;">
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
         ${[['flashcard', '背词'], ['choice', '选义'], ['spelling', '拼写']].map(([val, label]) => `<button class="pill ${ui.vocabMode === val ? 'active' : ''}" data-action="vocab-mode" data-val="${val}">${label}</button>`).join('')}
       </div>
-      <span style="font-size:12.5px;color:var(--text-muted);white-space:nowrap;">今日 ${stats.todayTotal} / ${stats.dailyGoal}</span>
     </div>
   `;
 
@@ -356,8 +355,9 @@ function renderVocab() {
   }
 
   const mem = store.getWordMemoryInfo(word.id);
-  const ukPhon = word.phoneticUK || '';
-  const usPhon = word.phoneticUS || '';
+  const { accent } = store.state.settings;
+  const activePhon = accent === 'en-US' ? (word.phoneticUS || word.phoneticUK || '') : (word.phoneticUK || word.phoneticUS || '');
+  const accentTag = accent === 'en-US' ? '美' : '英';
   let bodyHtml = '';
 
   if (ui.vocabMode === 'flashcard') {
@@ -365,65 +365,45 @@ function renderVocab() {
       <div class="zen-card">
         <div>
           <div class="zen-meta">
-            <span>今日 ${stats.todayTotal}/${stats.dailyGoal} · 待复习 ${due.length}${ui.requeue.length ? ` · 回炉 ${ui.requeue.length}` : ''}</span>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span>${escapeHtml(mem.statusLabel)}${mem.retentionPct ? ` ${mem.retentionPct}%` : ''}</span>
-              <button class="ghost-pill" data-action="toggle-wordbook" data-id="${word.id}" title="收藏" style="color:${isSaved ? 'var(--primary)' : 'var(--text-muted)'};">${isSaved ? '★' : '☆'}</button>
-            </div>
+            <span>今日 ${stats.todayTotal}/${stats.dailyGoal}${mem.retentionPct ? ` · 记忆 ${mem.retentionPct}%` : ''}</span>
+            <button class="icon-btn" data-action="toggle-wordbook" data-id="${word.id}" title="收藏" style="color:${isSaved ? 'var(--primary)' : 'var(--text-muted)'};font-size:18px;">${isSaved ? '★' : '☆'}</button>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${dailyPct}%"></div></div>
 
           ${!ui.cardFlipped ? `
             <div class="zen-hero">
-              <div style="margin-bottom:8px;">
-                <span class="badge ${word.category === 'daily' ? 'badge-daily' : ''}">${escapeHtml(word.level || word.category)}</span>
-              </div>
               <h2 class="word-main" data-action="speak-word" data-text="${escapeHtml(word.word)}">${escapeHtml(word.word)}</h2>
               <div class="zen-phonetic">
-                <button class="phon-btn" data-action="speak-accent" data-accent="en-GB" data-text="${escapeHtml(word.word)}">英 ${escapeHtml(ukPhon || '发音')}</button>
-                <button class="phon-btn" data-action="speak-accent" data-accent="en-US" data-text="${escapeHtml(word.word)}">美 ${escapeHtml(usPhon || ukPhon || '发音')}</button>
+                <button class="phon-btn" data-action="speak-word" data-text="${escapeHtml(word.word)}">${accentTag} ${escapeHtml(activePhon || '发音')}</button>
               </div>
               ${word.exampleEn ? `<p class="zen-hint-sentence" data-action="speak-example" data-id="${word.id}" data-text="${escapeHtml(word.exampleEn)}">${escapeHtml(word.exampleEn)}</p>` : ''}
             </div>
           ` : `
             <div class="zen-hero compact">
-              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
                 <h2 class="word-main" style="font-size:30px;" data-action="speak-word" data-text="${escapeHtml(word.word)}">${escapeHtml(word.word)}</h2>
-                <button class="ghost-pill" data-action="qwen-word" data-word="${escapeHtml(word.word)}">AI 精讲</button>
+                <button class="text-action" style="color:var(--primary);font-weight:600;" data-action="qwen-word" data-word="${escapeHtml(word.word)}">AI 精讲</button>
               </div>
               <div class="zen-phonetic" style="justify-content:flex-start;margin-top:8px;">
-                <button class="phon-btn" data-action="speak-accent" data-accent="en-GB" data-text="${escapeHtml(word.word)}">英 ${escapeHtml(ukPhon || '发音')}</button>
-                <button class="phon-btn" data-action="speak-accent" data-accent="en-US" data-text="${escapeHtml(word.word)}">美 ${escapeHtml(usPhon || ukPhon || '发音')}</button>
+                <button class="phon-btn" data-action="speak-word" data-text="${escapeHtml(word.word)}">${accentTag} ${escapeHtml(activePhon || '发音')}</button>
               </div>
             </div>
 
             <div class="zen-section">
               <div class="section-kicker"><span>释义</span></div>
               ${formatMeaningHtml(word.meaningZh, word.pos)}
-              ${word.meaningEn ? `<div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">${escapeHtml(word.meaningEn)}</div>` : ''}
             </div>
 
-            <div class="zen-section">
-              <div class="section-kicker"><span>词根与助记</span></div>
-              <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.65;">${escapeHtml(word.root)}</div>
-            </div>
-
-            ${(word.collocations && word.collocations.length) || (word.synonyms && word.synonyms.length) ? `
+            ${word.root ? `
               <div class="zen-section">
-                <div class="section-kicker"><span>搭配与替换</span></div>
-                <div class="collocation-list">
-                  ${(word.collocations || []).map((c) => `<span class="collocation-tag">${escapeHtml(c)}</span>`).join('')}
-                  ${(word.synonyms || []).map((s) => `<span class="collocation-tag" style="color:var(--primary);">${escapeHtml(s)}</span>`).join('')}
-                </div>
+                <div class="section-kicker"><span>词根助记</span></div>
+                <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.65;">${escapeHtml(word.root)}</div>
               </div>
             ` : ''}
 
             ${word.exampleEn ? `
-              <div class="zen-section">
-                <div class="section-kicker">
-                  <span>双语例句</span>
-                  <button class="ghost-pill" data-action="speak-example" data-id="${word.id}" data-text="${escapeHtml(word.exampleEn)}">朗读</button>
-                </div>
+              <div class="zen-section" style="cursor:pointer;" data-action="speak-example" data-id="${word.id}" data-text="${escapeHtml(word.exampleEn)}">
+                <div class="section-kicker"><span>例句（点击朗读）</span></div>
                 <div style="font-size:14.5px;color:var(--text);line-height:1.65;">${escapeHtml(word.exampleEn)}</div>
                 <div style="font-size:13px;color:var(--text-muted);margin-top:4px;">${escapeHtml(word.exampleZh || '')}</div>
               </div>
@@ -433,18 +413,15 @@ function renderVocab() {
 
         <div>
           ${!ui.cardFlipped ? `
-            <div style="text-align:center;margin-bottom:4px;">
-              <button class="chip-btn" data-action="flip-card">查看释义与词根</button>
-            </div>
             <div class="maimemo-actions">
-              <button class="mm-btn mm-forgot" data-action="mm-rate" data-q="0"><span>不认识</span><small>回炉重背</small></button>
-              <button class="mm-btn mm-vague" data-action="mm-rate" data-q="1"><span>模糊</span><small>稍后巩固</small></button>
+              <button class="mm-btn mm-forgot" data-action="mm-rate" data-q="0"><span>不认识</span><small>回炉</small></button>
+              <button class="mm-btn mm-vague" data-action="mm-rate" data-q="1"><span>模糊</span><small>稍后</small></button>
               <button class="mm-btn mm-know" data-action="mm-rate" data-q="2"><span>认识</span><small>+${escapeHtml(mem.nextHint)}</small></button>
             </div>
           ` : ui.lastRatedQuality === null ? `
             <div class="maimemo-actions">
-              <button class="mm-btn mm-forgot" data-action="mm-commit" data-q="0"><span>不认识</span><small>回炉重背</small></button>
-              <button class="mm-btn mm-vague" data-action="mm-commit" data-q="1"><span>模糊</span><small>稍后巩固</small></button>
+              <button class="mm-btn mm-forgot" data-action="mm-commit" data-q="0"><span>不认识</span><small>回炉</small></button>
+              <button class="mm-btn mm-vague" data-action="mm-commit" data-q="1"><span>模糊</span><small>稍后</small></button>
               <button class="mm-btn mm-know" data-action="mm-commit" data-q="2"><span>认识</span><small>+${escapeHtml(mem.nextHint)}</small></button>
             </div>
           ` : `
@@ -552,46 +529,30 @@ function renderRoots() {
 
 function renderSlang() {
   const q = ui.slangSearch.trim().toLowerCase();
-  const tags = ['all', '日常口语', '现代俚语', '职场高频', '常用习语', '日常 / 雅思'];
-  const list = BUILTIN_SLANG.filter((s) => {
-    const tagOk = ui.slangTag === 'all' || s.tag.includes(ui.slangTag) || (ui.slangTag === '日常口语' && /日常|社交/.test(s.tag));
-    const qOk =
-      !q ||
-      s.expr.toLowerCase().includes(q) ||
-      s.meaningZh.toLowerCase().includes(q) ||
-      s.exampleEn.toLowerCase().includes(q);
-    return tagOk && qOk;
-  });
+  const list = BUILTIN_SLANG.filter((s) =>
+    !q ||
+    s.expr.toLowerCase().includes(q) ||
+    s.meaningZh.toLowerCase().includes(q) ||
+    s.exampleEn.toLowerCase().includes(q)
+  );
+  const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
 
   contentEl.innerHTML = `
-    <div class="toolbar">
-      <div class="pill-group">
-        ${tags.map((t) => `<button class="pill ${ui.slangTag === t ? 'active' : ''}" data-action="slang-tag" data-val="${t}">${t === 'all' ? `全部 (${BUILTIN_SLANG.length})` : t}</button>`).join('')}
-      </div>
-      <input class="text-input" id="slang-search-input" value="${escapeHtml(ui.slangSearch)}" placeholder="搜索俚语、习语或中文意思..." style="max-width:280px;padding:8px 12px;font-size:14px;" />
-    </div>
-
-    <div class="roots-grid">
+    <div style="margin-bottom:14px;"><input class="text-input" id="slang-search-input" value="${escapeHtml(ui.slangSearch)}" placeholder="搜索俚语或中文含义" /></div>
+    <div class="word-list">
       ${list.map((s) => `
-        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-              <h3 style="margin:0;font-size:19px;color:var(--primary);">${escapeHtml(s.expr)}</h3>
-              <span class="badge badge-daily">${escapeHtml(s.tag)}</span>
+        <div class="word-card-clean">
+          <div class="word-card-main" data-action="lookup-slang" data-id="${s.id}">
+            <div class="word-card-title">${escapeHtml(s.expr)}</div>
+            <div class="word-card-sub">
+              <span>${escapeHtml(s.meaningZh)}</span>
             </div>
-            <div style="font-weight:700;font-size:15px;margin-top:6px;">${escapeHtml(s.meaningZh)}</div>
-            <div class="root-box" style="margin-top:8px;font-size:12.5px;">💡 ${escapeHtml(s.literal)}</div>
-            <div class="detail-section" style="margin-top:8px;padding:10px 12px;">
-              <div style="font-size:14px;font-weight:500;">${escapeHtml(s.exampleEn)}</div>
-              <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">${escapeHtml(s.exampleZh)}</div>
-            </div>
-            <div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">📌 ${escapeHtml(s.usageTip)}</div>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(s.expr)}">读短语</button>
-            <button class="btn btn-sm" data-action="speak-slang-ex" data-id="${s.id}" data-text="${escapeHtml(s.exampleEn)}">读例句</button>
-            <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(s.expr)}">🤖 Qwen 精讲</button>
-            <button class="btn btn-sm" data-action="save-slang-to-wb" data-id="${s.id}">⭐ 存入生词本</button>
+          <div class="word-card-right">
+            <div class="word-card-actions">
+              <button class="speaker-circle" data-action="speak-word" data-text="${escapeHtml(s.expr)}" title="朗读">${speakerSvg}</button>
+              <button class="text-action" data-action="save-slang-to-wb" data-id="${s.id}">收藏</button>
+            </div>
           </div>
         </div>
       `).join('')}
@@ -631,122 +592,77 @@ function compareTextWords(target, input) {
 
 function renderListening() {
   const item = ensureListenPool();
-  const { accent, rate } = store.state.settings;
+  const micSvg = `<svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`;
+  const speakerSvg = `<svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
 
   const topControls = `
-    <div class="scroll-bar">
-      <div class="pill-group">
-        ${[['free', '随写随读与识别'], ['shadow', '例句跟读'], ['word', '单词听写'], ['sentence', '例句精听']].map(([val, label]) => `<button class="pill ${ui.listenMode === val ? 'active' : ''}" data-action="listen-mode" data-val="${val}">${label}</button>`).join('')}
+    <div style="margin-bottom:14px;">
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+        <button class="pill ${ui.listenMode === 'free' ? 'active' : ''}" data-action="listen-mode" data-val="free">自由朗读与识别</button>
+        <button class="pill ${ui.listenMode !== 'free' ? 'active' : ''}" data-action="listen-mode" data-val="sentence">听写练习</button>
       </div>
     </div>
   `;
 
   if (ui.listenMode === 'free') {
-    const presets = [
-      'Consistency beats intensity when learning a new language.',
-      'Could I get an iced oat latte with less ice, please?',
-      'Sustainable urban planning can significantly mitigate traffic congestion.',
-      'No worries, let us touch base again next Monday.'
-    ];
     contentEl.innerHTML = `
       ${topControls}
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
-          <span class="badge badge-primary">${accent === 'en-GB' ? '英式自然语音' : '美式自然语音'} · ${rate}x</span>
-          <button class="text-action" data-action="free-clear">清空</button>
-        </div>
-        <textarea class="textarea" id="free-sentence-input" rows="4" placeholder="输入或粘贴任意英文句子，或点下方语音识别直接开口说...">${escapeHtml(ui.freeSentence)}</textarea>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-          <button class="btn btn-primary" data-action="free-speak">朗读</button>
-          <button class="btn" data-action="free-speak-slow">慢速</button>
-          <button class="btn btn-soft" data-action="free-rec-start">${ui.freeListening ? '聆听中，点击停止' : '语音识别'}</button>
-          <button class="btn" data-action="free-ai-polish">AI 润色</button>
+        <textarea class="textarea" id="free-sentence-input" rows="5" style="border:none;padding:4px 2px;font-size:16px;line-height:1.65;resize:none;" placeholder="输入任意英文句子，或点下方「语音识别」直接开口说...">${escapeHtml(ui.freeSentence)}</textarea>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+          <div style="display:flex;gap:10px;flex:1;">
+            <button class="btn btn-primary" style="flex:1;" data-action="free-speak">${speakerSvg}<span>朗读</span></button>
+            <button class="btn btn-soft" style="flex:1;" data-action="free-rec-start">${micSvg}<span>${ui.freeListening ? '聆听中...' : '语音识别'}</span></button>
+          </div>
+          ${ui.freeSentence ? `<button class="text-action" data-action="free-clear">清空</button>` : ''}
         </div>
         ${ui.freeRecResult ? `
           <div class="detail-section" style="margin-top:14px;">
-            <div class="detail-label">语音识别结果${ui.freeRecResult.score !== null ? ` · 匹配度 ${ui.freeRecResult.score}%` : ''}</div>
+            <div class="detail-label">识别结果${ui.freeRecResult.score !== null ? ` · 匹配度 ${ui.freeRecResult.score}%` : ''}</div>
             <div style="font-size:15px;font-weight:600;margin-bottom:6px;">${escapeHtml(ui.freeRecResult.transcript)}</div>
-            ${ui.freeRecResult.html ? `<div style="font-size:14px;line-height:1.7;">逐词对比：${ui.freeRecResult.html}</div>` : ''}
-            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-sm" data-action="speak-word" data-text="${escapeHtml(ui.freeRecResult.transcript)}">回听识别句</button>
-              <button class="btn btn-sm btn-soft" data-action="free-use-transcript" data-text="${escapeHtml(ui.freeRecResult.transcript)}">填入上方编辑</button>
+            ${ui.freeRecResult.html ? `<div style="font-size:14px;line-height:1.7;">${ui.freeRecResult.html}</div>` : ''}
+            <div style="margin-top:8px;display:flex;gap:12px;">
+              <button class="text-action" style="color:var(--primary);" data-action="speak-word" data-text="${escapeHtml(ui.freeRecResult.transcript)}">回听</button>
+              <button class="text-action" style="color:var(--primary);" data-action="free-ai-polish">让 AI 润色 →</button>
             </div>
           </div>
         ` : ''}
-        <div style="margin-top:16px;">
-          <div class="detail-label" style="margin-bottom:8px;">快速试读例句</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;">
-            ${presets.map((p, i) => `<button class="word-chip" data-action="free-preset" data-text="${escapeHtml(p)}">例句 ${i + 1}</button>`).join('')}
-          </div>
-        </div>
       </div>
     `;
     return;
   }
 
-  const subToolbar = `
-    <div class="toolbar">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <select class="select-input" id="listen-filter-select" style="width:auto;padding:7px 12px;font-size:13px;">
-          <option value="all" ${ui.listenFilter === 'all' ? 'selected' : ''}>全部词库</option>
-          <option value="ielts" ${ui.listenFilter === 'ielts' ? 'selected' : ''}>雅思 IELTS</option>
-          <option value="daily" ${ui.listenFilter === 'daily' ? 'selected' : ''}>日常交流</option>
-          <option value="mistakes" ${ui.listenFilter === 'mistakes' ? 'selected' : ''}>易错词专项</option>
-        </select>
-        <button class="btn btn-sm" data-action="listen-shuffle">随机</button>
-      </div>
-    </div>
-  `;
-
   if (!item) {
-    contentEl.innerHTML = `${topControls}${subToolbar}<div class="card" style="text-align:center;padding:36px;">当前筛选条件下暂无听力题，请切换到「全部词库」。</div>`;
+    contentEl.innerHTML = `${topControls}<div class="card" style="text-align:center;padding:36px;">暂无练习内容</div>`;
     return;
   }
 
-  const targetText = ui.listenMode === 'word' ? item.word : item.exampleEn;
+  const targetText = item.exampleEn;
   contentEl.innerHTML = `
-    ${topControls}${subToolbar}
+    ${topControls}
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
-        <span class="badge">${escapeHtml(item.level || item.category)} · 第 ${ui.listenIndex + 1} / ${ui.listenPool.length} 题</span>
-        <span style="font-size:12.5px;color:var(--text-muted);">${accent === 'en-GB' ? '英式英语' : '美式英语'} · ${rate}x</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <span style="font-size:12.5px;color:var(--text-muted);">第 ${ui.listenIndex + 1} / ${ui.listenPool.length} 句</span>
+        <button class="text-action" data-action="listen-toggle-hint">${ui.listenHint ? '隐藏提示' : '查看提示'}</button>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
-        <button class="btn btn-primary" data-action="${ui.listenMode === 'word' ? 'speak-word' : 'speak-example'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">自然朗读</button>
-        <button class="btn" data-action="${ui.listenMode === 'word' ? 'speak-slow' : 'speak-example-slow'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">0.7x 慢速</button>
-        <button class="btn" data-action="listen-toggle-hint">${ui.listenHint ? '隐藏提示' : '中文与词根'}</button>
+      <div style="display:flex;gap:10px;margin-bottom:14px;">
+        <button class="btn btn-primary" style="flex:1;" data-action="speak-example" data-id="${item.id}" data-text="${escapeHtml(targetText)}">${speakerSvg}<span>播放句子</span></button>
+        <button class="btn" data-action="listen-next">下一句</button>
       </div>
-      ${ui.listenHint ? `<div class="root-box" style="margin-bottom:16px;"><div class="detail-label">中文与词根提示</div><div><b>${escapeHtml(ui.listenMode === 'word' ? item.meaningZh : item.exampleZh)}</b></div><div style="font-size:13px;margin-top:4px;">词根：${escapeHtml(item.root)}</div></div>` : ''}
-      ${ui.listenMode === 'shadow' ? `
-        <div class="detail-section" style="margin-bottom:14px;">
-          <div class="detail-label">跟读原文</div>
-          <div style="font-size:17px;font-weight:600;margin-bottom:4px;">${escapeHtml(item.exampleEn)}</div>
-          <div style="font-size:13.5px;color:var(--text-muted);">${escapeHtml(item.exampleZh)}</div>
+      ${ui.listenHint ? `<div class="detail-section" style="margin:0 0 14px;"><div style="font-size:14px;font-weight:600;">${escapeHtml(item.exampleZh)}</div></div>` : ''}
+      <form id="dictation-form">
+        <textarea class="textarea" id="dictation-input" rows="3" placeholder="输入听到的英文句子..."></textarea>
+        <div style="margin-top:10px;">
+          <button class="btn btn-soft btn-block" type="submit">核对</button>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <button class="btn btn-lime" data-action="shadow-start">${ui.shadowListening ? '正在聆听，点击停止...' : '开始跟读识别'}</button>
-          <button class="btn" data-action="listen-next">下一句 →</button>
+      </form>
+      ${ui.listenResult ? `
+        <div class="detail-section" style="margin-top:14px;">
+          <div style="font-weight:700;margin-bottom:6px;color:${ui.listenResult.score >= 85 ? 'var(--success)' : 'var(--warning)'};">${ui.listenResult.score === 100 ? '完全正确' : `准确率 ${ui.listenResult.score}%`}</div>
+          <div style="font-size:14.5px;line-height:1.6;">${ui.listenResult.html}</div>
+          <div style="font-size:13px;color:var(--text-muted);margin-top:6px;">${escapeHtml(item.exampleZh)}</div>
         </div>
-        ${ui.shadowResult ? `<div class="detail-section" style="margin-top:14px;"><div class="detail-label">识别结果 · 匹配度 ${ui.shadowResult.score}%</div><div style="font-size:15px;margin-bottom:6px;">你读的是：<b>${escapeHtml(ui.shadowResult.transcript)}</b></div><div style="font-size:14px;">逐词对比：${ui.shadowResult.html}</div></div>` : ''}
-      ` : `
-        <form id="dictation-form">
-          <div class="form-group">
-            <label for="dictation-input">听音输入你听到的${ui.listenMode === 'word' ? '单词' : '英文句子'}：</label>
-            <textarea class="textarea" id="dictation-input" rows="${ui.listenMode === 'word' ? 2 : 3}" placeholder="点击上方播放音频，然后在这里输入..."></textarea>
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <button class="btn btn-primary" type="submit">核对答案</button>
-            <button class="btn" type="button" data-action="listen-next">跳过 / 下一题 →</button>
-          </div>
-        </form>
-        ${ui.listenResult ? `
-          <div class="detail-section" style="margin-top:16px;border-color:${ui.listenResult.score >= 85 ? 'var(--success)' : 'var(--warning)'};">
-            <div style="font-weight:700;margin-bottom:6px;color:${ui.listenResult.score >= 85 ? 'var(--success)' : 'var(--warning)'};">${ui.listenResult.score === 100 ? '完全正确' : `准确率：${ui.listenResult.score}%`}</div>
-            <div style="font-size:15px;margin-bottom:6px;">标准答案：${ui.listenResult.html}</div>
-            <div style="font-size:13px;color:var(--text-muted);">中文：${escapeHtml(ui.listenMode === 'word' ? item.meaningZh : item.exampleZh)}</div>
-          </div>
-        ` : ''}
-      `}
+      ` : ''}
     </div>
   `;
 }
@@ -1042,73 +958,57 @@ function openBulkImportModal() {
 
 function renderWordbook() {
   const all = store.getAllVocab();
+  const scope = ['saved', 'all', 'slang'].includes(ui.wordbookScope) ? ui.wordbookScope : 'all';
   const scopeBar = `
-    <div class="scroll-bar">
-      <div class="pill-group">
-        <button class="pill ${ui.wordbookScope === 'saved' ? 'active' : ''}" data-action="wb-scope" data-val="saved">生词本 (${store.state.wordbook.length})</button>
-        <button class="pill ${ui.wordbookScope === 'all' ? 'active' : ''}" data-action="wb-scope" data-val="all">全部 (${all.length})</button>
-        <button class="pill ${ui.wordbookScope === 'mistakes' ? 'active' : ''}" data-action="wb-scope" data-val="mistakes">错题 (${store.state.mistakes.length})</button>
-        <button class="pill ${ui.wordbookScope === 'slang' ? 'active' : ''}" data-action="wb-scope" data-val="slang">俚语 (${BUILTIN_SLANG.length})</button>
-        <button class="pill ${ui.wordbookScope === 'roots' ? 'active' : ''}" data-action="wb-scope" data-val="roots">词根 (${WORD_ROOTS.length})</button>
+    <div style="margin-bottom:12px;">
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+        <button class="pill ${scope === 'saved' ? 'active' : ''}" data-action="wb-scope" data-val="saved">生词本</button>
+        <button class="pill ${scope === 'all' ? 'active' : ''}" data-action="wb-scope" data-val="all">全部词库</button>
+        <button class="pill ${scope === 'slang' ? 'active' : ''}" data-action="wb-scope" data-val="slang">地道俚语</button>
       </div>
     </div>
   `;
 
-  if (ui.wordbookScope === 'slang') {
-    contentEl.innerHTML = scopeBar + '<div id="wb-sub-container"></div>';
-    const sub = document.getElementById('wb-sub-container');
-    const prevEl = contentEl.innerHTML;
+  if (scope === 'slang') {
     renderSlang();
-    contentEl.innerHTML = scopeBar + contentEl.innerHTML;
-    return;
-  }
-  if (ui.wordbookScope === 'roots') {
-    renderRoots();
     contentEl.innerHTML = scopeBar + contentEl.innerHTML;
     return;
   }
 
   const q = ui.wordbookSearch.trim().toLowerCase();
-  const baseList = ui.wordbookScope === 'saved' ? all.filter((w) => store.isInWordbook(w.id)) : ui.wordbookScope === 'mistakes' ? all.filter((w) => store.state.mistakes.includes(w.id)) : all;
+  const baseList = scope === 'saved' ? all.filter((w) => store.isInWordbook(w.id)) : all;
   const list = q ? baseList.filter((w) => w.word.toLowerCase().includes(q) || w.meaningZh.toLowerCase().includes(q) || (w.root || '').toLowerCase().includes(q)) : baseList;
   const shownList = list.slice(0, ui.wordbookLimit);
   const remaining = list.length - shownList.length;
 
-  const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+  const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
 
   contentEl.innerHTML = `
     ${scopeBar}
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-      <span style="font-size:15px;font-weight:700;">${ui.wordbookScope === 'saved' ? '我的生词' : ui.wordbookScope === 'mistakes' ? '易错词' : '全部词汇'}</span>
-      <div style="display:flex;gap:8px;align-items:center;">
-        ${store.state.wordbook.length > 0 ? `<button class="text-action" style="color:var(--primary);font-weight:600;" data-action="study-wordbook">背生词</button>` : ''}
-        <button class="text-action" data-action="open-bulk-import">批量导入</button>
-        <button class="text-action" style="color:var(--primary);font-weight:600;" data-action="open-add-word">＋ 添加</button>
-      </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
+      <input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词或释义" />
+      <button class="btn btn-sm btn-soft" data-action="open-add-word">＋ 添加</button>
     </div>
-    <div style="margin-bottom:14px;"><input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词、释义或分类" /></div>
-    ${list.length === 0 ? `<div class="card" style="text-align:center;padding:36px 16px;"><p style="margin:0 0 14px;color:var(--text-muted);">这里还没有词条。你可以从学习或阅读中收藏，或点击上方添加自定义单词。</p><button class="btn btn-primary" data-action="open-add-word">＋ 添加单词</button></div>` : `
+    ${list.length === 0 ? `<div class="card" style="text-align:center;padding:36px 16px;"><p style="margin:0 0 14px;color:var(--text-muted);">生词本还是空的</p><button class="btn btn-primary" data-action="wb-scope" data-val="all">浏览全部词库</button></div>` : `
       <div class="word-list">
         ${shownList.map((w) => {
           const saved = store.isInWordbook(w.id);
           const isCustom = w.id.startsWith('custom-');
           const prog = store.state.progress[w.id];
-          const statusCls = !prog ? 'badge' : prog.interval >= 6 ? 'badge badge-success' : 'badge badge-primary';
-          const statusText = !prog ? '未学习' : prog.interval >= 6 ? '已掌握' : '学习中';
-          const catTag = w.category === 'daily' ? '日常表达' : '雅思核心';
+          const statusCls = !prog ? '' : prog.interval >= 6 ? 'badge badge-success' : 'badge badge-primary';
+          const statusText = !prog ? '' : prog.interval >= 6 ? '已掌握' : '学习中';
           return `
             <div class="word-card-clean">
               <div class="word-card-main" data-action="lookup-word" data-word="${escapeHtml(w.word)}">
                 <div class="word-card-title">${escapeHtml(w.word)}</div>
                 <div class="word-card-sub">
                   <span>${escapeHtml(w.meaningZh.split(/[；;]/)[0])}</span>
-                  <span class="badge">${escapeHtml(w.level || catTag)}</span>
                 </div>
               </div>
               <div class="word-card-right">
-                <span class="${statusCls}">${statusText}</span>
+                ${statusText ? `<span class="${statusCls}">${statusText}</span>` : ''}
                 <div class="word-card-actions">
-                  <button class="speaker-circle" data-action="speak-word" data-text="${escapeHtml(w.word)}" title="自然朗读">${speakerSvg}</button>
+                  <button class="speaker-circle" data-action="speak-word" data-text="${escapeHtml(w.word)}" title="朗读">${speakerSvg}</button>
                   ${isCustom
                     ? `<button class="text-action danger" data-action="delete-custom" data-id="${w.id}">删除</button>`
                     : `<button class="text-action" data-action="toggle-wordbook" data-id="${w.id}">${saved ? '移出' : '收藏'}</button>`
@@ -1119,7 +1019,7 @@ function renderWordbook() {
           `;
         }).join('')}
       </div>
-      ${remaining > 0 ? `<div style="text-align:center;margin-top:16px;"><button class="btn btn-soft" data-action="wb-load-more">加载更多（还有 ${remaining} 词）</button></div>` : ''}
+      ${remaining > 0 ? `<div style="text-align:center;margin-top:16px;"><button class="btn btn-soft" data-action="wb-load-more">加载更多</button></div>` : ''}
     `}
   `;
 }
@@ -1329,16 +1229,9 @@ document.addEventListener('click', async (e) => {
     const q = Number(el.dataset.q);
     const word = getCurrentVocabWord();
     if (word) {
-      const res = store.reviewWord(word.id, q);
-      if (q === 0) {
-        ui.requeue.push({ id: word.id, wait: 3 });
-        showToast('已加入本轮回炉重背（3词后再次巩固）');
-      } else if (q === 1) {
-        ui.requeue.push({ id: word.id, wait: 5 });
-        showToast(`已记录模糊 · 本轮5词后巩固，下次 ${res.interval} 天后`);
-      } else {
-        showToast(`记忆巩固！下次抗遗忘复习：${res.interval} 天后`);
-      }
+      store.reviewWord(word.id, q);
+      if (q === 0) ui.requeue.push({ id: word.id, wait: 3 });
+      else if (q === 1) ui.requeue.push({ id: word.id, wait: 5 });
       if (action === 'mm-rate') {
         ui.cardFlipped = true;
         ui.lastRatedQuality = q;
@@ -1353,7 +1246,6 @@ document.addEventListener('click', async (e) => {
     if (word) {
       store.reviewWord(word.id, 0);
       ui.requeue.push({ id: word.id, wait: 3 });
-      showToast('已撤回并加入本轮回炉重背');
       advanceVocabWord(word.id);
       render();
     }
