@@ -23,10 +23,11 @@ function defaultState() {
       autoSpeak: true,
       theme: 'light',
       readerFontSize: 'md',
-      aiProvider: 'doubao', // doubao | gemini | qwen_cloud | deepseek | ollama
-      cloudBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      aiProvider: 'deepseek', // deepseek | doubao | gemini | qwen_cloud | ollama
+      apiKeys: {},
+      cloudBaseUrl: 'https://api.deepseek.com',
       cloudApiKey: '',
-      cloudModel: 'doubao-1-5-pro-32k-250115',
+      cloudModel: 'deepseek-chat',
       ollamaUrl: 'http://127.0.0.1:11434',
       qwenModel: 'qwen2.5:7b'
     },

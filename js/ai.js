@@ -1,36 +1,34 @@
-// Multi-provider AI Tutor client:
-// Supports Doubao (Volcengine Ark), Google Gemini, Aliyun Qwen (DashScope), DeepSeek, and Local Ollama (Qwen).
-// In Android Capacitor APK, CapacitorHttp routes fetch natively (no CORS).
-// In PC/LAN browser via server.js, /api/ai/* proxies requests cleanly (no CORS).
+// Multi-provider AI Tutor client with direct CapacitorHttp support for Android APK
+// Supports: DeepSeek (V3/R1), Doubao (Volcengine Ark), Google Gemini, Aliyun Qwen (DashScope), and Local Ollama
 
 export const AI_PROVIDERS = {
+  deepseek: {
+    id: 'deepseek',
+    name: '🌊 DeepSeek (推荐 · 性价比高)',
+    baseUrl: 'https://api.deepseek.com',
+    defaultModel: 'deepseek-chat',
+    keyHint: '在 platform.deepseek.com 获取 sk-... 开头的 API Key，常用模型：deepseek-chat 或 deepseek-reasoner'
+  },
   doubao: {
     id: 'doubao',
     name: '🔥 豆包 Doubao (火山引擎方舟)',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     defaultModel: 'doubao-1-5-pro-32k-250115',
-    keyHint: '在火山引擎方舟控制台 (console.volcengine.com/ark) 创建 API Key，模型填推理接入点 ID (ep-xxx) 或模型名'
+    keyHint: '在 console.volcengine.com/ark 创建 API Key，模型填推理接入点 ID (ep-xxx) 或模型名'
   },
   gemini: {
     id: 'gemini',
     name: '✨ Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-2.5-flash',
-    keyHint: '在 Google AI Studio (aistudio.google.com/apikey) 免费获取 Gemini API Key'
+    keyHint: '在 aistudio.google.com/apikey 免费获取 Gemini API Key'
   },
   qwen_cloud: {
     id: 'qwen_cloud',
     name: '☁️ 阿里云通义千问 Qwen (百炼)',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     defaultModel: 'qwen-plus',
-    keyHint: '在阿里云百炼控制台 (bailian.console.aliyun.com) 获取 API Key'
-  },
-  deepseek: {
-    id: 'deepseek',
-    name: '🌊 DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    keyHint: '在 DeepSeek 开放平台 (platform.deepseek.com) 获取 API Key'
+    keyHint: '在 bailian.console.aliyun.com 获取 API Key'
   },
   ollama: {
     id: 'ollama',
@@ -42,16 +40,39 @@ export const AI_PROVIDERS = {
 };
 
 function isNativeCapacitor() {
-  return typeof window !== 'undefined' && Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  return typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
 }
 
-export async function checkAiStatus(settings) {
-  const provider = settings.aiProvider || 'ollama';
+function getCapHttp() {
+  return typeof window !== 'undefined' && window.Capacitor?.Plugins?.CapacitorHttp
+    ? window.Capacitor.Plugins.CapacitorHttp
+    : null;
+}
+
+function buildChatEndpoint(baseUrl) {
+  const clean = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (clean.endsWith('/chat/completions')) return clean;
+  if (clean.endsWith('/v1') || clean.endsWith('/v3') || clean.endsWith('/openai')) {
+    return `${clean}/chat/completions`;
+  }
+  return `${clean}/v1/chat/completions`;
+}
+
+export function getProviderKey(settings, providerId) {
+  const map = settings.apiKeys || {};
+  if (map[providerId]) return map[providerId];
+  // Backwards compatibility with single cloudApiKey
+  if (settings.aiProvider === providerId && settings.cloudApiKey) return settings.cloudApiKey;
+  return '';
+}
+
+export async function checkAiStatus(settings, livePing = false) {
+  const provider = settings.aiProvider || 'deepseek';
   if (provider === 'ollama') {
-    const baseUrl = settings.ollamaUrl || 'http://127.0.0.1:11434';
+    const baseUrl = (settings.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
     try {
       const url = isNativeCapacitor()
-        ? `${baseUrl.replace(/\/+$/, '')}/api/tags`
+        ? `${baseUrl}/api/tags`
         : `/api/ai/status?baseUrl=${encodeURIComponent(baseUrl)}`;
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
@@ -70,34 +91,68 @@ export async function checkAiStatus(settings) {
         provider,
         models: [],
         error: isNativeCapacitor()
-          ? '手机未连到电脑 Ollama（请改选豆包 / Gemini，或填电脑局域网 Ollama 地址）'
-          : '未检测到本地 Ollama，可切换为豆包 / Gemini 或运行 setup-qwen.bat'
+          ? '手机未连到电脑 Ollama（请切到 DeepSeek / 豆包 / Gemini）'
+          : '未检测到本地 Ollama，可切换为 DeepSeek / 豆包 / Gemini'
       };
     }
   }
 
-  // Cloud providers (Doubao, Gemini, Qwen Cloud, DeepSeek)
-  const hasKey = Boolean((settings.cloudApiKey || '').trim());
-  const pInfo = AI_PROVIDERS[provider] || AI_PROVIDERS.doubao;
+  const pInfo = AI_PROVIDERS[provider] || AI_PROVIDERS.deepseek;
+  const apiKey = getProviderKey(settings, provider).trim();
+  if (!apiKey) {
+    return {
+      connected: false,
+      provider,
+      models: [settings.cloudModel || pInfo.defaultModel],
+      error: `请填入 ${pInfo.name} 的 API Key`
+    };
+  }
+
+  if (livePing) {
+    try {
+      await askAi({
+        settings,
+        messages: [{ role: 'user', content: 'Say OK in 1 word.' }],
+        temperature: 0.1,
+        maxTokens: 12
+      });
+      return { connected: true, provider, models: [settings.cloudModel || pInfo.defaultModel], error: '' };
+    } catch (err) {
+      return { connected: false, provider, models: [], error: err.message || '连接测试失败' };
+    }
+  }
+
   return {
-    connected: hasKey,
+    connected: true,
     provider,
     models: [settings.cloudModel || pInfo.defaultModel],
-    error: hasKey ? '' : `请在「数据与设置」中填入 ${pInfo.name} 的 API Key`
+    error: ''
   };
 }
 
-export async function askAi({ messages, settings, temperature = 0.7 }) {
-  const provider = settings.aiProvider || 'ollama';
+export async function askAi({ messages, settings, temperature = 0.7, maxTokens = 800 }) {
+  const provider = settings.aiProvider || 'deepseek';
 
   if (provider === 'ollama') {
     const baseUrl = (settings.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
     const model = settings.qwenModel || 'qwen2.5:7b';
+    const payload = { model, messages, stream: false, options: { temperature } };
     if (isNativeCapacitor()) {
+      const capHttp = getCapHttp();
+      if (capHttp) {
+        const r = await capHttp.post({
+          url: `${baseUrl}/api/chat`,
+          headers: { 'Content-Type': 'application/json' },
+          data: payload
+        });
+        const data = typeof r.data === 'string' ? JSON.parse(r.data) : (r.data || {});
+        if (r.status >= 400 || data.error) throw new Error(data.error || `Ollama HTTP ${r.status}`);
+        return data.message?.content || data.response || '';
+      }
       const res = await fetch(`${baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: false, options: { temperature } })
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) throw new Error(data.error || `Ollama 请求失败 (HTTP ${res.status})`);
@@ -113,38 +168,66 @@ export async function askAi({ messages, settings, temperature = 0.7 }) {
     return data.reply || '';
   }
 
-  // Cloud OpenAI-compatible providers (Doubao / Gemini / Aliyun Qwen / DeepSeek)
-  const pInfo = AI_PROVIDERS[provider] || AI_PROVIDERS.doubao;
-  const baseUrl = (settings.cloudBaseUrl || pInfo.baseUrl).trim().replace(/\/+$/, '');
-  const apiKey = (settings.cloudApiKey || '').trim();
+  // Cloud OpenAI-compatible providers (DeepSeek / Doubao / Gemini / Aliyun Qwen)
+  const pInfo = AI_PROVIDERS[provider] || AI_PROVIDERS.deepseek;
+  const baseUrl = (settings.cloudBaseUrl || pInfo.baseUrl).trim();
+  const apiKey = getProviderKey(settings, provider).trim();
   const model = (settings.cloudModel || pInfo.defaultModel).trim();
 
   if (!apiKey) {
-    throw new Error(`尚未填写 ${pInfo.name} 的 API Key，请前往「数据与设置」填写后再试。`);
+    throw new Error(`尚未填写 ${pInfo.name} 的 API Key，请前往「我的 → AI 配置」填写并保存。`);
   }
 
-  // In Capacitor APK (or hosted HTTPS), call cloud API directly; on local Node server, proxy via /api/ai/cloud-chat to avoid browser CORS
-  const useLocalProxy = !isNativeCapacitor() && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || /^192\.168\.|^10\.|^172\./.test(location.hostname));
+  const endpoint = buildChatEndpoint(baseUrl);
+  const payload = { model, messages, temperature, max_tokens: maxTokens };
 
+  // 1. Inside Android Capacitor APK: use native CapacitorHttp.post directly (100% immune to CORS & WebView quirks!)
+  if (isNativeCapacitor()) {
+    const capHttp = getCapHttp();
+    if (capHttp) {
+      const r = await capHttp.post({
+        url: endpoint,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`
+        },
+        data: payload
+      });
+      let data = r.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch { data = { raw: data }; }
+      }
+      if (r.status >= 400 || data?.error) {
+        const msg = typeof data?.error === 'string' ? data.error : data?.error?.message || data?.message || `HTTP ${r.status}`;
+        throw new Error(`${pInfo.name} 错误：${msg}`);
+      }
+      const reply = data?.choices?.[0]?.message?.content;
+      if (!reply) throw new Error(`${pInfo.name} 返回空内容，请检查模型名称 (${model}) 是否正确`);
+      return reply;
+    }
+  }
+
+  // 2. Local PC Node server: proxy via /api/ai/cloud-chat
+  const useLocalProxy = !isNativeCapacitor() && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || /^192\.168\.|^10\.|^172\./.test(location.hostname));
   if (useLocalProxy) {
     const res = await fetch('/api/ai/cloud-chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ baseUrl, apiKey, model, messages, temperature })
+      body: JSON.stringify({ baseUrl: endpoint, apiKey, model, messages, temperature })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) throw new Error(data.error || `云端 AI 请求失败 (HTTP ${res.status})`);
     return data.reply || '';
   }
 
-  const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+  // 3. Direct HTTPS fetch fallback
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
     },
-    body: JSON.stringify({ model, messages, temperature })
+    body: JSON.stringify(payload)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {

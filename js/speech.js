@@ -161,7 +161,14 @@ function playOnlineChunk(chunk, { accent = 'en-GB', rate = 1.0, sessionId }) {
   return new Promise((resolve, reject) => {
     if (sessionId !== speakSessionId) return resolve(false);
     const type = accent === 'en-GB' ? 1 : 2;
-    const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(chunk)}&type=${type}`;
+    const sanitized = chunk
+      .replace(/[’‘]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[—–]/g, ', ')
+      .replace(/[^\w\s'.,?!-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(sanitized)}&type=${type}`;
     const audio = new Audio(url);
     audio.playbackRate = Math.max(0.65, Math.min(1.5, rate));
     currentAudio = audio;

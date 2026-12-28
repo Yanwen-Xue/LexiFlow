@@ -4,7 +4,7 @@ import { WORD_ROOTS } from './data-roots.js';
 import { BUILTIN_SLANG } from './data-slang.js';
 import { store, getTodayKey } from './store.js';
 import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
-import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS } from './ai.js';
+import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS, getProviderKey } from './ai.js';
 
 const BUILTIN_ARTICLES = [...BASE_ARTICLES, ...EXTRA_ARTICLES];
 
@@ -196,8 +196,17 @@ function setTab(tab) {
   render();
 }
 
-async function refreshQwenStatus(showNotice = true) {
-  const status = await checkAiStatus(store.state.settings);
+function speakExampleAudio(folder, id, text, rateOverride = null) {
+  const rate = rateOverride ?? store.state.settings.rate;
+  const url = `./audio/${folder}/${id}.mp3`;
+  playAudioFile(url, {
+    rate,
+    onFail: () => speakText(text, { accent: store.state.settings.accent, rate })
+  });
+}
+
+async function refreshQwenStatus(showNotice = true, livePing = false) {
+  const status = await checkAiStatus(store.state.settings, livePing);
   ui.aiStatus = { checked: true, ...status };
   if (store.state.settings.aiProvider === 'ollama' && status.connected && status.models?.length && !status.models.includes(store.state.settings.qwenModel)) {
     const autoPick = status.recommended || status.models[0];
@@ -205,7 +214,7 @@ async function refreshQwenStatus(showNotice = true) {
   }
   if (showNotice) {
     const pName = AI_PROVIDERS[store.state.settings.aiProvider]?.name || 'AI';
-    showToast(status.connected ? `已就绪：${pName}` : status.error || '请检查 AI 配置');
+    showToast(status.connected ? `✅ 连接成功：${pName}` : `❌ ${status.error || '请检查 AI 配置'}`);
   }
   if (ui.tab === 'ai' || ui.tab === 'stats') render();
 }
@@ -356,7 +365,7 @@ function renderVocab() {
                 <button class="phon-btn" data-action="speak-accent" data-accent="en-GB" data-text="${escapeHtml(word.word)}">英 ${escapeHtml(ukPhon || '发音')}</button>
                 <button class="phon-btn" data-action="speak-accent" data-accent="en-US" data-text="${escapeHtml(word.word)}">美 ${escapeHtml(usPhon || ukPhon || '发音')}</button>
               </div>
-              ${word.exampleEn ? `<p class="zen-hint-sentence" data-action="speak-word" data-text="${escapeHtml(word.exampleEn)}">${escapeHtml(word.exampleEn)}</p>` : ''}
+              ${word.exampleEn ? `<p class="zen-hint-sentence" data-action="speak-example" data-id="${word.id}" data-text="${escapeHtml(word.exampleEn)}">${escapeHtml(word.exampleEn)}</p>` : ''}
             </div>
           ` : `
             <div class="zen-hero compact">
@@ -395,7 +404,7 @@ function renderVocab() {
               <div class="zen-section">
                 <div class="section-kicker">
                   <span>双语例句</span>
-                  <button class="ghost-pill" data-action="speak-word" data-text="${escapeHtml(word.exampleEn)}">朗读</button>
+                  <button class="ghost-pill" data-action="speak-example" data-id="${word.id}" data-text="${escapeHtml(word.exampleEn)}">朗读</button>
                 </div>
                 <div style="font-size:14.5px;color:var(--text);line-height:1.65;">${escapeHtml(word.exampleEn)}</div>
                 <div style="font-size:13px;color:var(--text-muted);margin-top:4px;">${escapeHtml(word.exampleZh || '')}</div>
@@ -561,8 +570,8 @@ function renderSlang() {
             <div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">📌 ${escapeHtml(s.usageTip)}</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(s.expr)}">🔊 读短语</button>
-            <button class="btn btn-sm" data-action="speak-word" data-text="${escapeHtml(s.exampleEn)}">🔊 读例句</button>
+            <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(s.expr)}">读短语</button>
+            <button class="btn btn-sm" data-action="speak-slang-ex" data-id="${s.id}" data-text="${escapeHtml(s.exampleEn)}">读例句</button>
             <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(s.expr)}">🤖 Qwen 精讲</button>
             <button class="btn btn-sm" data-action="save-slang-to-wb" data-id="${s.id}">⭐ 存入生词本</button>
           </div>
@@ -642,9 +651,9 @@ function renderListening() {
         <span style="font-size:13px;color:var(--text-muted);">当前口音：${accent === 'en-GB' ? '🇬🇧 英式英语' : '🇺🇸 美式英语'}</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
-        <button class="btn btn-primary" data-action="speak-word" data-text="${escapeHtml(targetText)}">🔊 播放音频 (${ui.listenMode === 'word' ? '单词' : '完整例句'})</button>
-        <button class="btn" data-action="speak-slow" data-text="${escapeHtml(targetText)}">🐢 0.7x 慢速精听</button>
-        <button class="btn" data-action="listen-toggle-hint">${ui.listenHint ? '🙈 隐藏提示' : '💡 中文与词根提示'}</button>
+        <button class="btn btn-primary" data-action="${ui.listenMode === 'word' ? 'speak-word' : 'speak-example'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">播放音频 (${ui.listenMode === 'word' ? '单词' : '真人例句'})</button>
+        <button class="btn" data-action="${ui.listenMode === 'word' ? 'speak-slow' : 'speak-example-slow'}" data-id="${item.id}" data-text="${escapeHtml(targetText)}">0.7x 慢速</button>
+        <button class="btn" data-action="listen-toggle-hint">${ui.listenHint ? '隐藏提示' : '中文与词根'}</button>
       </div>
       ${ui.listenHint ? `<div class="root-box" style="margin-bottom:16px;"><div class="detail-label">中文与词根提示</div><div><b>${escapeHtml(ui.listenMode === 'word' ? item.meaningZh : item.exampleZh)}</b></div><div style="font-size:13px;margin-top:4px;">词根：${escapeHtml(item.root)}</div></div>` : ''}
       ${ui.listenMode === 'shadow' ? `
@@ -737,8 +746,8 @@ function openSlangLookupModal(slangId) {
   openModal(`🔥 地道俚语：${s.expr}`, `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
       <span class="badge badge-daily">${escapeHtml(s.tag)}</span>
-      <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(s.expr)}">🔊 读短语</button>
-      <button class="btn btn-sm" data-action="speak-word" data-text="${escapeHtml(s.exampleEn)}">🔊 读例句</button>
+      <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(s.expr)}">读短语</button>
+      <button class="btn btn-sm" data-action="speak-slang-ex" data-id="${s.id}" data-text="${escapeHtml(s.exampleEn)}">读例句</button>
       <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(s.expr)}">🤖 AI精讲</button>
     </div>
     <div class="detail-section" style="margin-top:0;"><div class="detail-label">真实含义</div><div style="font-weight:700;font-size:16px;">${escapeHtml(s.meaningZh)}</div></div>
@@ -1089,30 +1098,30 @@ function renderStats() {
       </div>
     </div>
     <div class="card" style="margin-bottom:18px;">
-      <h3 style="margin:0 0 8px;">🤖 AI 外教模型配置（支持豆包 / Gemini / 通义千问 / DeepSeek / 本地 Ollama）</h3>
+      <h3 style="margin:0 0 8px;">AI 外教模型配置（DeepSeek / 豆包 / Gemini / 通义千问 / 本地 Ollama）</h3>
       <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">
-        手机安卓 APK 出门在外推荐使用 <b>豆包 Doubao</b> 或 <b>Google Gemini</b>（仅需填入 API Key，保存在本机）；在家用电脑也可切回 <b>本地 Ollama Qwen</b> 免费离线运行。
+        手机端推荐使用 <b>DeepSeek</b>、<b>豆包</b> 或 <b>Google Gemini</b>（API Key 仅保存在本机，不会上传）；填完后点击「保存并测试连接」即可验证是否通畅。
       </p>
       <div class="settings-grid">
         <div class="form-group">
           <label>AI 服务商</label>
           <select class="select-input" id="set-ai-provider">
-            ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === (store.state.settings.aiProvider || 'doubao') ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+            ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === (store.state.settings.aiProvider || 'deepseek') ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
           </select>
         </div>
-        ${(store.state.settings.aiProvider || 'doubao') === 'ollama' ? `
+        ${(store.state.settings.aiProvider || 'deepseek') === 'ollama' ? `
           <div class="form-group"><label>Ollama 服务地址</label><input class="text-input" id="set-ollama-url" value="${escapeHtml(ollamaUrl)}" placeholder="http://127.0.0.1:11434" /></div>
           <div class="form-group"><label>本地 Qwen 模型名称</label><input class="text-input" id="set-qwen-model" value="${escapeHtml(qwenModel)}" placeholder="qwen2.5:7b" /></div>
         ` : `
-          <div class="form-group"><label>API Key（仅存本机）</label><input class="text-input" type="password" id="set-cloud-key" value="${escapeHtml(store.state.settings.cloudApiKey || '')}" placeholder="粘贴你的 API Key" /></div>
-          <div class="form-group"><label>模型名称 / 豆包推理接入点 ID</label><input class="text-input" id="set-cloud-model" value="${escapeHtml(store.state.settings.cloudModel || '')}" placeholder="${escapeHtml((AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.doubao).defaultModel)}" /></div>
-          <div class="form-group"><label>API Base URL（OpenAI 兼容）</label><input class="text-input" id="set-cloud-url" value="${escapeHtml(store.state.settings.cloudBaseUrl || '')}" /></div>
+          <div class="form-group"><label>API Key（仅存本机）</label><input class="text-input" type="password" id="set-cloud-key" value="${escapeHtml(getProviderKey(store.state.settings, store.state.settings.aiProvider || 'deepseek'))}" placeholder="粘贴你的 API Key (如 sk-...)" /></div>
+          <div class="form-group"><label>模型名称（如 deepseek-chat / gemini-2.5-flash）</label><input class="text-input" id="set-cloud-model" value="${escapeHtml(store.state.settings.cloudModel || (AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.deepseek).defaultModel)}" /></div>
+          <div class="form-group"><label>API Base URL（OpenAI 兼容）</label><input class="text-input" id="set-cloud-url" value="${escapeHtml(store.state.settings.cloudBaseUrl || (AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.deepseek).baseUrl)}" /></div>
         `}
       </div>
-      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">💡 ${escapeHtml((AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.doubao).keyHint)}</div>
+      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">${escapeHtml((AI_PROVIDERS[store.state.settings.aiProvider] || AI_PROVIDERS.deepseek).keyHint)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-primary btn-sm" data-action="ai-check-status">🔄 检测当前 AI 配置</button>
-        <button class="btn btn-sm" data-action="ai-setup-guide">📖 查看本地 Ollama 配置</button>
+        <button class="btn btn-primary btn-sm" data-action="ai-live-test">保存并测试连接</button>
+        <button class="btn btn-sm" data-action="ai-setup-guide">本地 Ollama 指南</button>
       </div>
     </div>
     <div class="card" style="margin-bottom:18px;">
@@ -1184,6 +1193,9 @@ document.addEventListener('click', async (e) => {
   const action = el.dataset.action;
 
   if (action === 'speak-word') speak(el.dataset.text);
+  else if (action === 'speak-example') speakExampleAudio('examples', el.dataset.id, el.dataset.text);
+  else if (action === 'speak-example-slow') speakExampleAudio('examples', el.dataset.id, el.dataset.text, 0.72);
+  else if (action === 'speak-slang-ex') speakExampleAudio('slang', el.dataset.id, el.dataset.text);
   else if (action === 'speak-accent') speakText(el.dataset.text, { accent: el.dataset.accent, rate: store.state.settings.rate });
   else if (action === 'speak-slow') speakText(el.dataset.text, { accent: store.state.settings.accent, rate: 0.7 });
   else if (action === 'qwen-word') openQwenWordDeepDive(el.dataset.word);
@@ -1282,7 +1294,28 @@ document.addEventListener('click', async (e) => {
   else if (action === 'article-quiz') { ui.articleQuizAnswers[el.dataset.key] = Number(el.dataset.idx); render(); }
   else if (action === 'lookup-word') openWordLookupModal(el.dataset.word);
   else if (action === 'ai-subtab') { ui.aiSubTab = el.dataset.val; render(); }
-  else if (action === 'ai-check-status') refreshQwenStatus(true);
+  else if (action === 'ai-check-status') refreshQwenStatus(true, true);
+  else if (action === 'ai-live-test') {
+    const pid = document.getElementById('set-ai-provider')?.value || store.state.settings.aiProvider || 'deepseek';
+    const patch = { aiProvider: pid };
+    if (pid === 'ollama') {
+      const u = document.getElementById('set-ollama-url')?.value.trim();
+      const m = document.getElementById('set-qwen-model')?.value.trim();
+      if (u) patch.ollamaUrl = u;
+      if (m) patch.qwenModel = m;
+    } else {
+      const k = document.getElementById('set-cloud-key')?.value.trim() || '';
+      const m = document.getElementById('set-cloud-model')?.value.trim();
+      const u = document.getElementById('set-cloud-url')?.value.trim();
+      patch.cloudApiKey = k;
+      patch.apiKeys = { ...(store.state.settings.apiKeys || {}), [pid]: k };
+      if (m) patch.cloudModel = m;
+      if (u) patch.cloudBaseUrl = u;
+    }
+    store.updateSettings(patch);
+    showToast('正在实测连接，请稍候...');
+    await refreshQwenStatus(true, true);
+  }
   else if (action === 'ai-setup-guide') openQwenSetupGuide();
   else if (action === 'ai-reset-chat') { resetAiScenario(ui.aiScenarioId); render(); }
   else if (action === 'speak-ai-msg') {
@@ -1455,6 +1488,15 @@ document.addEventListener('input', (e) => {
     const el = document.getElementById('slang-search-input');
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   }
+  } else if (e.target.id === 'set-cloud-key') {
+    const pid = store.state.settings.aiProvider || 'deepseek';
+    const k = e.target.value.trim();
+    store.updateSettings({ cloudApiKey: k, apiKeys: { ...(store.state.settings.apiKeys || {}), [pid]: k } });
+  } else if (e.target.id === 'set-cloud-model') {
+    store.updateSettings({ cloudModel: e.target.value.trim() });
+  } else if (e.target.id === 'set-cloud-url') {
+    store.updateSettings({ cloudBaseUrl: e.target.value.trim() });
+  }
 });
 
 document.addEventListener('change', (e) => {
@@ -1471,18 +1513,24 @@ document.addEventListener('change', (e) => {
   else if (e.target.id === 'ai-scenario-select') { resetAiScenario(e.target.value); render(); }
   else if (e.target.id === 'ai-provider-quick-select' || e.target.id === 'set-ai-provider') {
     const pid = e.target.value;
-    const info = AI_PROVIDERS[pid] || AI_PROVIDERS.doubao;
+    const info = AI_PROVIDERS[pid] || AI_PROVIDERS.deepseek;
     const patch = { aiProvider: pid };
     if (pid !== 'ollama') {
       patch.cloudBaseUrl = info.baseUrl;
       patch.cloudModel = info.defaultModel;
+      patch.cloudApiKey = getProviderKey(store.state.settings, pid);
     }
     store.updateSettings(patch);
-    showToast(`已切换 AI 服务商：${info.name}`);
-    refreshQwenStatus(false);
+    showToast(`已切换 AI：${info.name}`);
+    refreshQwenStatus(false, false);
     render();
   }
-  else if (e.target.id === 'set-cloud-key') { store.updateSettings({ cloudApiKey: e.target.value.trim() }); refreshQwenStatus(false); }
+  else if (e.target.id === 'set-cloud-key') {
+    const pid = store.state.settings.aiProvider || 'deepseek';
+    const k = e.target.value.trim();
+    store.updateSettings({ cloudApiKey: k, apiKeys: { ...(store.state.settings.apiKeys || {}), [pid]: k } });
+    refreshQwenStatus(false, false);
+  }
   else if (e.target.id === 'set-cloud-model') store.updateSettings({ cloudModel: e.target.value.trim() });
   else if (e.target.id === 'set-cloud-url') store.updateSettings({ cloudBaseUrl: e.target.value.trim() });
   else if (e.target.id === 'set-ollama-url') store.updateSettings({ ollamaUrl: e.target.value.trim() || 'http://127.0.0.1:11434' });
