@@ -188,41 +188,51 @@ class Store {
     return this.state.dailyLogs[key];
   }
 
+  /**
+   * MaiMemo (墨墨背单词) style Ebbinghaus forgetting-curve SRS
+   * quality: 0 (忘记 - 立即回炉重背), 1 (模糊 - 本轮巩固+短期复习), 2 (认识 - 按遗忘曲线拉长间隔)
+   */
   reviewWord(wordId, quality) {
+    const MAIMEMO_STEPS = [1, 2, 4, 7, 15, 30, 60, 120];
     const today = getTodayKey();
     const prev = this.state.progress[wordId] || {
       reps: 0,
+      stage: 0,
       interval: 0,
-      ease: 2.5,
+      ease: 1.0,
       dueDate: today,
       lapses: 0,
       lastReviewed: null
     };
 
-    let { reps, interval, ease, lapses } = prev;
-    const qMap = [1, 3, 4, 5];
-    const q = qMap[quality] ?? 4;
+    let stage = typeof prev.stage === 'number' ? prev.stage : Math.min(prev.reps || 0, MAIMEMO_STEPS.length - 1);
+    let ease = typeof prev.ease === 'number' && prev.ease <= 1.8 ? prev.ease : 1.0;
+    let { reps, interval, lapses } = prev;
 
     if (quality === 0) {
+      // 忘记：重置阶段，记录遗忘次数，加入错题本，今天回炉重背
       reps = 0;
+      stage = 0;
       interval = 0;
       lapses += 1;
-      ease = Math.max(1.3, ease - 0.2);
+      ease = Math.max(0.65, +(ease - 0.12).toFixed(2));
       if (!this.state.mistakes.includes(wordId)) {
         this.state.mistakes.unshift(wordId);
       }
-    } else {
-      if (reps === 0) {
-        interval = quality === 3 ? 3 : 1;
-      } else if (reps === 1) {
-        interval = quality === 1 ? 2 : quality === 3 ? 6 : 4;
-      } else {
-        const mult = quality === 1 ? 1.2 : quality === 3 ? ease * 1.3 : ease;
-        interval = Math.max(1, Math.round(interval * mult));
-      }
+    } else if (quality === 1) {
+      // 模糊：略微降低熟练度，短期（1天或原间隔60%）再次复习
+      stage = Math.max(0, stage - 1);
+      interval = stage === 0 ? 1 : Math.max(1, Math.round(MAIMEMO_STEPS[stage] * 0.65));
+      ease = Math.max(0.75, +(ease - 0.04).toFixed(2));
       reps += 1;
-      ease = Math.max(1.3, +(ease + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))).toFixed(2));
-      if (quality >= 2 && reps >= 2) {
+    } else {
+      // 认识：沿墨墨遗忘曲线节点稳步拉长间隔
+      const baseDays = MAIMEMO_STEPS[Math.min(stage, MAIMEMO_STEPS.length - 1)];
+      interval = Math.max(1, Math.round(baseDays * ease));
+      stage = Math.min(MAIMEMO_STEPS.length - 1, stage + 1);
+      reps += 1;
+      ease = Math.min(1.45, +(ease + 0.06).toFixed(2));
+      if (reps >= 2) {
         this.state.mistakes = this.state.mistakes.filter((id) => id !== wordId);
       }
     }
@@ -233,6 +243,7 @@ class Store {
 
     this.state.progress[wordId] = {
       reps,
+      stage,
       interval,
       ease,
       dueDate,
@@ -246,6 +257,26 @@ class Store {
 
     this.save();
     return this.state.progress[wordId];
+  }
+
+  getWordMemoryInfo(wordId) {
+    const p = this.state.progress[wordId];
+    if (!p) {
+      return { stage: 0, retentionPct: 0, interval: 0, lapses: 0, statusLabel: '新词 · 首次学习', nextHint: '1天' };
+    }
+    const stage = typeof p.stage === 'number' ? p.stage : Math.min(p.reps || 0, 7);
+    const MAIMEMO_STEPS = [1, 2, 4, 7, 15, 30, 60, 120];
+    const nextDays = Math.max(1, Math.round(MAIMEMO_STEPS[Math.min(stage, 7)] * (p.ease <= 1.8 ? p.ease : 1.0)));
+    const retentionPct = Math.min(99, Math.max(15, Math.round((stage / 7) * 85 + (p.lapses === 0 ? 14 : Math.max(0, 10 - p.lapses * 3)))));
+    const statusLabel = stage >= 4 ? '记忆牢固' : stage >= 2 ? '巩固期' : stage >= 1 ? '初步印象' : '易忘需强化';
+    return {
+      stage,
+      retentionPct,
+      interval: p.interval || 0,
+      lapses: p.lapses || 0,
+      statusLabel,
+      nextHint: `${nextDays}天`
+    };
   }
 
   logListening(correct = true, wordId = null) {
