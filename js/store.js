@@ -74,7 +74,7 @@ class Store {
           pos: pos || '',
           meaningZh: zh || '',
           meaningEn: '',
-          root: morph || '可点击「🤖 Qwen 精讲」自动生成词根记忆与例句',
+          root: morph || '',
           collocations: [],
           synonyms: [],
           exampleEn: '',
@@ -333,7 +333,7 @@ class Store {
       pos: (wordObj.pos || 'n./v.').trim(),
       meaningZh: (wordObj.meaningZh || '').trim(),
       meaningEn: (wordObj.meaningEn || '').trim(),
-      root: (wordObj.root || '').trim() || '自定义词条（可点击 Qwen 深度精讲自动生成词根解析）',
+      root: (wordObj.root || '').trim(),
       collocations: Array.isArray(wordObj.collocations)
         ? wordObj.collocations
         : (wordObj.collocations || '')

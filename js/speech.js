@@ -156,6 +156,7 @@ async function speakWithNativeTTS(text, { accent = 'en-GB', rate = 1.0, onEnd = 
 
 function sanitizeForTTS(chunk) {
   return String(chunk || '')
+    .replace(/[*_`#>~]/g, ' ')
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[—–]/g, ', ')

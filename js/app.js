@@ -9,6 +9,23 @@ import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS, getProviderKey } from
 import { getCachedOnlineArticles, isOnlineCacheStale, fetchOnlineArticles, lookupWordOnline } from './online-reader.js';
 
 const BUILTIN_ARTICLES = [...IELTS_EXAM_ARTICLES, ...BASE_ARTICLES, ...EXTRA_ARTICLES];
+const AI_CHAT_STORAGE_KEY = 'lexiflow_ai_chat_v1';
+
+function loadSavedAiChat() {
+  try {
+    const raw = localStorage.getItem(AI_CHAT_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.slice(-20) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAiChat(messages) {
+  try {
+    localStorage.setItem(AI_CHAT_STORAGE_KEY, JSON.stringify((messages || []).slice(-20)));
+  } catch {}
+}
 
 const ui = {
   tab: 'vocab',
@@ -52,7 +69,7 @@ const ui = {
   aiSubTab: 'chat',
   aiStatus: { checked: false, connected: false, models: [], qwenModels: [], error: '' },
   aiScenarioId: store.state.settings.track === 'daily' ? 'daily-cafe' : 'ielts-speaking',
-  aiMessages: [],
+  aiMessages: loadSavedAiChat(),
   aiBusy: false,
   aiVoiceListening: false,
   aiWritingInput: '',
@@ -104,6 +121,27 @@ function escapeHtml(str = '') {
     .replace(/'/g, '&#39;');
 }
 
+// Lightweight XSS-safe Markdown formatter for AI replies (bold, inline code, headings)
+function formatAiText(raw = '') {
+  return escapeHtml(raw)
+    .replace(/^###\s+(.+)$/gm, '<strong>$1</strong>')
+    .replace(/^##\s+(.+)$/gm, '<strong>$1</strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code style="background:var(--surface-2);padding:1px 5px;border-radius:5px;font-size:0.9em;">$1</code>');
+}
+
+let pendingConfirmFn = null;
+function openConfirmModal({ title, message, confirmLabel = '确定', danger = true, onConfirm }) {
+  pendingConfirmFn = onConfirm;
+  openModal(title, `
+    <p style="margin:0 0 18px;font-size:14.5px;color:var(--text-secondary);line-height:1.6;">${escapeHtml(message)}</p>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button class="btn btn-sm" data-action="confirm-cancel">取消</button>
+      <button class="btn btn-sm ${danger ? 'btn-danger' : 'btn-primary'}" data-action="confirm-ok">${escapeHtml(confirmLabel)}</button>
+    </div>
+  `);
+}
+
 // Format multi-POS Chinese definitions into crisp MaiMemo-style structured rows
 function formatMeaningHtml(rawZh = '', fallbackPos = '') {
   const clean = String(rawZh || '').trim();
@@ -144,6 +182,8 @@ function speak(text, onEnd) {
 function syncHeaderAndTheme() {
   const { accent, theme, track } = store.state.settings;
   document.documentElement.setAttribute('data-theme', theme);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#111113' : '#f7f7f5');
   const trackLabel = track === 'ielts' ? '雅思 IELTS' : track === 'daily' ? '日常与俚语' : '雅思与日常';
   const accentLabel = accent === 'en-GB' ? '英音' : '美音';
   if (pageKickerEl) {
@@ -315,18 +355,18 @@ async function openQwenWordDeepDive(wordObj, contextText = '') {
     modalBodyEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
         <span class="badge">${escapeHtml(modelLabel)}</span>
-        <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(wordText)}">🔊 朗读单词</button>
+        <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(wordText)}">朗读单词</button>
       </div>
-      <div class="ai-response-box" style="margin-top:0;">${escapeHtml(reply)}</div>
+      <div class="ai-response-box" style="margin-top:0;">${formatAiText(reply)}</div>
     `;
   } catch (err) {
     modalBodyEl.innerHTML = `
-      <div class="detail-section" style="margin-top:0;border-color:var(--danger);">
+      <div class="detail-section" style="margin-top:0;">
         <div style="font-weight:700;color:var(--danger);margin-bottom:6px;">暂未连接到 AI 模型</div>
         <div style="font-size:13.5px;">${escapeHtml(err.message)}</div>
       </div>
       <p style="font-size:13px;color:var(--text-muted);margin-top:12px;">
-        你可以前往 <b>「数据与设置」</b> 选择 <b>豆包 / Gemini / 阿里云 Qwen / DeepSeek</b> 并填入 API Key，或在电脑运行本地 Ollama。
+        请点击右上角设置按钮，配置 DeepSeek / 豆包 / Gemini / 通义千问的 API Key，或在电脑运行本地 Ollama。
       </p>
     `;
   }
@@ -767,18 +807,18 @@ function openSlangLookupModal(slangId) {
   const s = BUILTIN_SLANG.find((x) => x.id === slangId);
   if (!s) return;
   speak(s.expr);
-  openModal(`🔥 地道俚语：${s.expr}`, `
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-      <span class="badge badge-daily">${escapeHtml(s.tag)}</span>
+  openModal(s.expr, `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+      <span class="badge">${escapeHtml(s.tag)}</span>
       <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(s.expr)}">读短语</button>
       <button class="btn btn-sm" data-action="speak-slang-ex" data-id="${s.id}" data-text="${escapeHtml(s.exampleEn)}">读例句</button>
-      <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(s.expr)}">🤖 AI精讲</button>
+      <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(s.expr)}">AI 精讲</button>
     </div>
-    <div class="detail-section" style="margin-top:0;"><div class="detail-label">真实含义</div><div style="font-weight:700;font-size:16px;">${escapeHtml(s.meaningZh)}</div></div>
-    <div class="root-box"><div class="detail-label">💡 字面来源</div><div style="font-size:13.5px;">${escapeHtml(s.literal)}</div></div>
+    <div class="detail-section" style="margin-top:0;"><div class="detail-label">真实含义</div><div style="font-weight:600;font-size:15.5px;">${escapeHtml(s.meaningZh)}</div></div>
+    <div class="root-box"><div class="detail-label">字面来源</div><div style="font-size:13.5px;">${escapeHtml(s.literal)}</div></div>
     <div class="detail-section"><div class="detail-label">地道例句</div><div style="font-size:14.5px;font-weight:500;">${escapeHtml(s.exampleEn)}</div><div style="font-size:13px;color:var(--text-muted);margin-top:4px;">${escapeHtml(s.exampleZh)}</div></div>
-    <p style="font-size:13px;color:var(--text-muted);margin:10px 0 12px;">📌 ${escapeHtml(s.usageTip)}</p>
-    <button class="btn btn-primary btn-block" data-action="save-slang-to-wb" data-id="${s.id}">⭐ 存入生词本复习</button>
+    <p style="font-size:13px;color:var(--text-muted);margin:10px 0 14px;">${escapeHtml(s.usageTip)}</p>
+    <button class="btn btn-primary btn-block" data-action="save-slang-to-wb" data-id="${s.id}">存入生词本复习</button>
   `);
 }
 
@@ -947,7 +987,7 @@ function renderAiTutor() {
          ${ui.aiMessages.map((m, idx) => m.role === 'user'
            ? `<div class="gemini-msg-user">${escapeHtml(m.content)}</div>`
            : `<div class="gemini-msg-ai">
-                <div>${escapeHtml(m.content)}</div>
+                <div>${formatAiText(m.content)}</div>
                 <div class="gemini-msg-actions">
                   <button class="gemini-act-btn" data-action="speak-ai-msg" data-idx="${idx}">${speakerIco}<span>朗读</span></button>
                   <button class="gemini-act-btn" data-action="copy-ai-msg" data-idx="${idx}">${copyIco}<span>复制</span></button>
@@ -1026,26 +1066,40 @@ function renderAddWordFormHtml(prefillWord = '') {
   return `
     <form id="add-word-form">
       <div class="form-group"><label>英文单词 *</label><input class="text-input" name="word" required value="${escapeHtml(prefillWord)}" placeholder="例如：eloquent" /></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;">
         <div class="form-group"><label>词性</label><input class="text-input" name="pos" placeholder="例如：adj." /></div>
-        <div class="form-group"><label>分类</label><select class="select-input" name="category"><option value="ielts">雅思 IELTS</option><option value="daily">日常交流</option></select></div>
+        <div class="form-group">
+          <label>分类</label>
+          <input type="hidden" name="category" value="ielts" />
+          <div class="pill-group" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+            <button type="button" class="pill active" data-action="form-cat" data-val="ielts">雅思</button>
+            <button type="button" class="pill" data-action="form-cat" data-val="daily">日常</button>
+          </div>
+        </div>
       </div>
       <div class="form-group"><label>中文释义 *</label><input class="text-input" name="meaningZh" required placeholder="例如：雄辩的，有口才的" /></div>
-      <div class="form-group"><label>词根词缀 / 助记</label><input class="text-input" name="root" placeholder="例如：e- (出) + loqu (说) + -ent → 出口成章的" /></div>
-      <div class="form-group"><label>英文例句</label><input class="text-input" name="exampleEn" placeholder="可选：输入一个例句" /></div>
+      <div class="form-group"><label>词根词缀 / 助记</label><input class="text-input" name="root" placeholder="可选" /></div>
+      <div class="form-group"><label>英文例句</label><input class="text-input" name="exampleEn" placeholder="可选" /></div>
       <div class="form-group"><label>例句中文翻译</label><input class="text-input" name="exampleZh" placeholder="可选" /></div>
-      <button class="btn btn-primary btn-block" type="submit">保存到我的生词本</button>
+      <button class="btn btn-primary btn-block" type="submit">保存到生词本</button>
     </form>
   `;
 }
 
 function openBulkImportModal() {
-  openModal('📥 批量导入自定义词表', `
-    <p style="margin-top:0;font-size:13.5px;color:var(--text-muted);">每行一个单词，使用 <code>|</code> 或逗号分隔，格式：<b>单词 | 中文释义 | 词根解析(可选) | 英文例句(可选)</b></p>
+  openModal('批量导入词表', `
+    <p style="margin-top:0;font-size:13px;color:var(--text-muted);">每行一个词，用 <code>|</code> 分隔：单词 | 中文释义 | 词根(可选) | 例句(可选)</p>
     <form id="bulk-import-form">
-      <div class="form-group"><label>导入分类</label><select class="select-input" name="category"><option value="ielts">雅思 IELTS</option><option value="daily">日常交流</option></select></div>
-      <div class="form-group"><label>粘贴词表内容</label><textarea class="textarea" name="rawText" rows="7" required placeholder="eloquent | 雄辩的，有口才的 | e-(出)+loqu(说)+-ent | She gave an eloquent speech.&#10;meticulous | 一丝不苟的，细致的 | met-(恐惧/小心) | He is meticulous about grammar."></textarea></div>
-      <button class="btn btn-primary btn-block" type="submit">一键批量导入到生词本</button>
+      <div class="form-group">
+        <label>导入分类</label>
+        <input type="hidden" name="category" value="ielts" />
+        <div class="pill-group" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+          <button type="button" class="pill active" data-action="form-cat" data-val="ielts">雅思</button>
+          <button type="button" class="pill" data-action="form-cat" data-val="daily">日常</button>
+        </div>
+      </div>
+      <div class="form-group"><label>粘贴词表</label><textarea class="textarea" name="rawText" rows="7" required placeholder="eloquent | 雄辩的，有口才的 | e-(出)+loqu(说)+-ent | She gave an eloquent speech."></textarea></div>
+      <button class="btn btn-primary btn-block" type="submit">导入到生词本</button>
     </form>
   `);
 }
@@ -1345,7 +1399,26 @@ document.addEventListener('click', async (e) => {
     sendGeminiMessage(`请帮我润色并地道升级这句英文（指出语法或搭配问题，并给出更自然的表达）：\n"${txt}"`);
   } else if (action === 'ai-new-chat') {
     ui.aiMessages = [];
+    saveAiChat([]);
     render();
+  } else if (action === 'confirm-cancel') {
+    pendingConfirmFn = null;
+    closeModal();
+  } else if (action === 'confirm-ok') {
+    const fn = pendingConfirmFn;
+    pendingConfirmFn = null;
+    closeModal();
+    if (fn) fn();
+  } else if (action === 'form-cat') {
+    const form = el.closest('form');
+    const hidden = form?.querySelector('input[name="category"]');
+    if (hidden) hidden.value = el.dataset.val;
+    el.parentElement?.querySelectorAll('[data-action="form-cat"]').forEach((b) => b.classList.toggle('active', b === el));
+  } else if (action === 'copy-backup-text') {
+    const raw = store.exportBackup();
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(raw).then(() => showToast('已复制备份文本')).catch(() => showToast('请全选文本框复制'));
+    }
   } else if (action === 'ai-starter') {
     const prompt = el.dataset.prompt || '';
     if (prompt) sendGeminiMessage(prompt);
@@ -1584,14 +1657,37 @@ document.addEventListener('click', async (e) => {
   else if (action === 'study-wordbook') { ui.vocabFilter = 'wordbook'; ui.currentWordId = null; setTab('vocab'); }
   else if (action === 'open-add-word') openModal('添加自定义单词', renderAddWordFormHtml(''));
   else if (action === 'open-bulk-import') openBulkImportModal();
-  else if (action === 'delete-custom') { if (confirm('确定要删除这个自定义单词吗？')) { store.deleteCustomWord(el.dataset.id); showToast('已删除自定义单词'); render(); } }
-  else if (action === 'export-data') {
-    const blob = new Blob([store.exportBackup()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = `lexiflow-backup-${getTodayKey()}.json`; a.click();
-    URL.revokeObjectURL(url); showToast('备份文件已导出！');
+  else if (action === 'delete-custom') {
+    const id = el.dataset.id;
+    openConfirmModal({
+      title: '删除自定义单词',
+      message: '确定要删除这个自定义词条吗？',
+      confirmLabel: '删除',
+      onConfirm: () => { store.deleteCustomWord(id); showToast('已删除'); render(); }
+    });
+  } else if (action === 'export-data') {
+    const jsonStr = store.exportBackup();
+    const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
+    if (isNative) {
+      if (navigator.clipboard) navigator.clipboard.writeText(jsonStr).catch(() => {});
+      openModal('导出学习备份', `
+        <p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">已为你生成 JSON 备份，可点击下方复制并保存到备忘录或微信收藏，换机时粘贴保存为 .json 文件即可导入恢复。</p>
+        <textarea class="textarea" rows="6" readonly style="font-size:12px;">${escapeHtml(jsonStr)}</textarea>
+        <div style="margin-top:12px;"><button class="btn btn-primary btn-block" data-action="copy-backup-text">复制备份内容</button></div>
+      `);
+    } else {
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `lexiflow-backup-${getTodayKey()}.json`; a.click();
+      URL.revokeObjectURL(url); showToast('备份文件已导出');
+    }
   } else if (action === 'reset-progress') {
-    if (confirm('确定要清空学习打卡与记忆进度吗？（自定义词条与设置会保留）')) { store.resetProgress(); showToast('学习进度已重置'); render(); }
+    openConfirmModal({
+      title: '重置学习进度',
+      message: '将清空打卡记录与背词进度，自定义词条与 AI 设置会保留。确定继续吗？',
+      confirmLabel: '重置进度',
+      onConfirm: () => { store.resetProgress(); showToast('学习进度已重置'); render(); }
+    });
   } else if (action === 'open-install-guide') handleInstallClick();
 });
 
@@ -1618,6 +1714,7 @@ async function sendGeminiMessage(text) {
   const clean = String(text || '').trim();
   if (!clean || ui.aiBusy) return;
   ui.aiMessages.push({ role: 'user', content: clean });
+  saveAiChat(ui.aiMessages);
   ui.aiBusy = true;
   render();
   try {
@@ -1631,6 +1728,7 @@ async function sendGeminiMessage(text) {
       temperature: 0.7
     });
     ui.aiMessages.push({ role: 'assistant', content: reply });
+    saveAiChat(ui.aiMessages);
     store.logAiPractice();
     if (store.state.settings.autoSpeak) {
       const eng = reply.split(/💡|表达点评|地道小贴士|实用表达|小贴士/)[0].trim();
@@ -1638,6 +1736,7 @@ async function sendGeminiMessage(text) {
     }
   } catch (err) {
     ui.aiMessages.push({ role: 'assistant', content: `连接失败：${err.message}\n\n请点击右上角设置按钮检查 API Key 与模型配置。` });
+    saveAiChat(ui.aiMessages);
   } finally {
     ui.aiBusy = false;
     render();
