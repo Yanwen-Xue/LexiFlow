@@ -4,38 +4,38 @@
 export const AI_PROVIDERS = {
   deepseek: {
     id: 'deepseek',
-    name: '🌊 DeepSeek (推荐 · 性价比高)',
+    name: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com',
     defaultModel: 'deepseek-chat',
-    keyHint: '在 platform.deepseek.com 获取 sk-... 开头的 API Key，常用模型：deepseek-chat 或 deepseek-reasoner'
+    keyHint: '在 platform.deepseek.com 获取 sk-... 密钥，默认模型 deepseek-chat'
   },
   doubao: {
     id: 'doubao',
-    name: '🔥 豆包 Doubao (火山引擎方舟)',
+    name: '豆包',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     defaultModel: 'doubao-1-5-pro-32k-250115',
-    keyHint: '在 console.volcengine.com/ark 创建 API Key，模型填推理接入点 ID (ep-xxx) 或模型名'
+    keyHint: '在火山引擎方舟创建 API Key，模型填推理接入点 ID (ep-xxx) 或模型名'
   },
   gemini: {
     id: 'gemini',
-    name: '✨ Google Gemini',
+    name: 'Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-2.5-flash',
-    keyHint: '在 aistudio.google.com/apikey 免费获取 Gemini API Key'
+    keyHint: '在 aistudio.google.com/apikey 获取密钥，默认模型 gemini-2.5-flash'
   },
   qwen_cloud: {
     id: 'qwen_cloud',
-    name: '☁️ 阿里云通义千问 Qwen (百炼)',
+    name: '通义千问',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     defaultModel: 'qwen-plus',
-    keyHint: '在 bailian.console.aliyun.com 获取 API Key'
+    keyHint: '在阿里云百炼获取 API Key，默认模型 qwen-plus'
   },
   ollama: {
     id: 'ollama',
-    name: '💻 本地 Qwen (电脑 Ollama)',
+    name: '本地 Ollama',
     baseUrl: 'http://127.0.0.1:11434',
     defaultModel: 'qwen2.5:7b',
-    keyHint: '电脑运行 Ollama + start.bat 时完全免费离线使用'
+    keyHint: '电脑运行 Ollama + start.bat 时完全免费使用'
   }
 };
 

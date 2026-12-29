@@ -1131,6 +1131,8 @@ function renderSettingsDrawer() {
   const { accent, rate, dailyGoal, autoSpeak, theme, track, ollamaUrl, qwenModel } = store.state.settings;
   const curProvider = store.state.settings.aiProvider || 'deepseek';
   const curInfo = AI_PROVIDERS[curProvider] || AI_PROVIDERS.deepseek;
+  const readerFont = store.state.settings.readerFontSize || 'md';
+  const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
 
   const heatCells = [];
   for (let i = 20; i >= 0; i--) {
@@ -1145,49 +1147,76 @@ function renderSettingsDrawer() {
 
   drawerBodyEl.innerHTML = `
     <div class="drawer-section">
-      <div class="drawer-section-title">学习轨道与语言</div>
-      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:10px;">
-        <button class="pill ${(track || 'all') === 'all' ? 'active' : ''}" data-track="all">全部</button>
-        <button class="pill ${track === 'ielts' ? 'active' : ''}" data-track="ielts">雅思</button>
-        <button class="pill ${track === 'daily' ? 'active' : ''}" data-track="daily">日常</button>
+      <div class="drawer-section-title">学习偏好</div>
+      <div class="setting-row">
+        <span class="setting-label">学习范围</span>
+        <div class="pill-group">
+          <button class="pill ${(track || 'all') === 'all' ? 'active' : ''}" data-track="all">全部</button>
+          <button class="pill ${track === 'ielts' ? 'active' : ''}" data-track="ielts">雅思</button>
+          <button class="pill ${track === 'daily' ? 'active' : ''}" data-track="daily">日常</button>
+        </div>
       </div>
-      <select class="select-input" id="lang-switcher" style="padding:8px 12px;font-size:13px;">
-        <option value="en" selected>English · 英语（已启用）</option>
-        <option value="ja">日本語 · 即将支持</option>
-        <option value="es">Español · 即将支持</option>
-      </select>
+      <div class="setting-row">
+        <span class="setting-label">发音口音</span>
+        <div class="pill-group">
+          <button class="pill ${accent === 'en-GB' ? 'active' : ''}" data-action="set-opt" data-key="accent" data-val="en-GB">英音</button>
+          <button class="pill ${accent === 'en-US' ? 'active' : ''}" data-action="set-opt" data-key="accent" data-val="en-US">美音</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">朗读语速</span>
+        <div class="pill-group">
+          <button class="pill ${rate === 0.75 ? 'active' : ''}" data-action="set-opt" data-key="rate" data-val="0.75">0.75x</button>
+          <button class="pill ${rate === 1 ? 'active' : ''}" data-action="set-opt" data-key="rate" data-val="1">1.0x</button>
+          <button class="pill ${rate === 1.2 ? 'active' : ''}" data-action="set-opt" data-key="rate" data-val="1.2">1.2x</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">界面外观</span>
+        <div class="pill-group">
+          <button class="pill ${theme === 'light' ? 'active' : ''}" data-action="set-opt" data-key="theme" data-val="light">浅色</button>
+          <button class="pill ${theme === 'dark' ? 'active' : ''}" data-action="set-opt" data-key="theme" data-val="dark">深色</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">阅读字号</span>
+        <div class="pill-group">
+          <button class="pill ${readerFont === 'sm' ? 'active' : ''}" data-action="set-opt" data-key="readerFontSize" data-val="sm">小</button>
+          <button class="pill ${readerFont === 'md' ? 'active' : ''}" data-action="set-opt" data-key="readerFontSize" data-val="md">中</button>
+          <button class="pill ${readerFont === 'lg' ? 'active' : ''}" data-action="set-opt" data-key="readerFontSize" data-val="lg">大</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">每日目标</span>
+        <div class="stepper">
+          <button class="stepper-btn" data-action="step-goal" data-delta="-5">−</button>
+          <span class="stepper-val">${dailyGoal}</span>
+          <button class="stepper-btn" data-action="step-goal" data-delta="5">+</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">切词自动朗读</span>
+        <button class="toggle-switch ${autoSpeak ? 'on' : ''}" data-action="toggle-auto-speak" aria-label="切词自动朗读"></button>
+      </div>
     </div>
 
     <div class="drawer-section">
-      <div class="drawer-section-title">发音与外观</div>
-      <div class="form-group"><label>默认口音</label><select class="select-input" id="set-accent"><option value="en-GB" ${accent === 'en-GB' ? 'selected' : ''}>英式英语 (UK)</option><option value="en-US" ${accent === 'en-US' ? 'selected' : ''}>美式英语 (US)</option></select></div>
-      <div class="form-group"><label>默认语速</label><select class="select-input" id="set-rate"><option value="0.75" ${rate === 0.75 ? 'selected' : ''}>0.75x 慢速</option><option value="1" ${rate === 1 ? 'selected' : ''}>1.0x 常速</option><option value="1.2" ${rate === 1.2 ? 'selected' : ''}>1.2x 较快</option></select></div>
-      <div class="form-group"><label>界面主题</label><select class="select-input" id="set-theme"><option value="light" ${theme === 'light' ? 'selected' : ''}>浅色护眼</option><option value="dark" ${theme === 'dark' ? 'selected' : ''}>深色夜间</option></select></div>
-      <div class="form-group"><label>阅读字号</label><select class="select-input" id="set-reader-font"><option value="sm" ${(store.state.settings.readerFontSize || 'md') === 'sm' ? 'selected' : ''}>偏小</option><option value="md" ${(store.state.settings.readerFontSize || 'md') === 'md' ? 'selected' : ''}>标准</option><option value="lg" ${(store.state.settings.readerFontSize || 'md') === 'lg' ? 'selected' : ''}>偏大（长文护眼）</option></select></div>
-      <div class="form-group"><label>每日目标（次）</label><input class="text-input" type="number" min="5" max="200" id="set-daily-goal" value="${dailyGoal}" /></div>
-      <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" id="set-auto-speak" ${autoSpeak ? 'checked' : ''} /> 切词时自动朗读</label>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-section-title">AI 外教模型配置</div>
-      <div class="form-group">
-        <label>AI 服务商</label>
-        <select class="select-input" id="set-ai-provider">
-          ${Object.values(AI_PROVIDERS).map((p) => `<option value="${p.id}" ${p.id === curProvider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
-        </select>
+      <div class="drawer-section-title">AI 模型配置</div>
+      <div class="provider-chips">
+        ${Object.values(AI_PROVIDERS).map((p) => `<button class="provider-chip ${p.id === curProvider ? 'active' : ''}" data-action="pick-provider" data-val="${p.id}">${escapeHtml(p.name)}</button>`).join('')}
       </div>
       ${curProvider === 'ollama' ? `
         <div class="form-group"><label>Ollama 地址</label><input class="text-input" id="set-ollama-url" value="${escapeHtml(ollamaUrl)}" placeholder="http://127.0.0.1:11434" /></div>
-        <div class="form-group"><label>本地模型名称</label><input class="text-input" id="set-qwen-model" value="${escapeHtml(qwenModel)}" placeholder="qwen2.5:7b" /></div>
+        <div class="form-group"><label>本地模型</label><input class="text-input" id="set-qwen-model" value="${escapeHtml(qwenModel)}" placeholder="qwen2.5:7b" /></div>
       ` : `
         <div class="form-group"><label>API Key（仅存本机）</label><input class="text-input" type="password" id="set-cloud-key" value="${escapeHtml(getProviderKey(store.state.settings, curProvider))}" placeholder="粘贴 API Key (如 sk-...)" /></div>
         <div class="form-group"><label>模型名称</label><input class="text-input" id="set-cloud-model" value="${escapeHtml(store.state.settings.cloudModel || curInfo.defaultModel)}" /></div>
         <div class="form-group"><label>API Base URL</label><input class="text-input" id="set-cloud-url" value="${escapeHtml(store.state.settings.cloudBaseUrl || curInfo.baseUrl)}" /></div>
       `}
-      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">${escapeHtml(curInfo.keyHint)}</div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;line-height:1.5;">${escapeHtml(curInfo.keyHint)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" data-action="ai-live-test">保存并测试连接</button>
-        <button class="btn btn-sm" data-action="ai-setup-guide">本地指南</button>
+        ${curProvider === 'ollama' ? `<button class="btn btn-sm" data-action="ai-setup-guide">本地指南</button>` : ''}
       </div>
     </div>
 
@@ -1203,11 +1232,11 @@ function renderSettingsDrawer() {
     </div>
 
     <div class="drawer-section">
-      <div class="drawer-section-title">数据备份与管理</div>
+      <div class="drawer-section-title">数据与备份</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         <button class="btn btn-sm btn-primary" data-action="export-data">导出备份</button>
         <label class="btn btn-sm" style="cursor:pointer;">导入恢复<input type="file" accept="application/json,.json" id="import-file-input" style="display:none;" /></label>
-        <button class="btn btn-sm" data-action="open-install-guide">安装指南</button>
+        ${!isNative ? `<button class="btn btn-sm" data-action="open-install-guide">安装到桌面</button>` : ''}
         <button class="btn btn-sm btn-danger" data-action="reset-progress">重置进度</button>
       </div>
     </div>
@@ -1218,21 +1247,20 @@ function handleInstallClick() {
   if (deferredInstallPrompt) {
     deferredInstallPrompt.prompt();
     deferredInstallPrompt.userChoice.then((choice) => {
-      if (choice.outcome === 'accepted') showToast('已开始安装 LexiFlow！');
+      if (choice.outcome === 'accepted') showToast('已开始安装 LexiFlow');
       deferredInstallPrompt = null;
     });
     return;
   }
-  openModal('安装 LexiFlow 到电脑和手机', `
-    <div class="detail-section" style="margin-top:0;"><div class="detail-label">💻 Windows / macOS 电脑安装</div><p style="margin:4px 0 0;font-size:14px;">双击 <code>start.bat</code> 后在 <b>Chrome / Edge</b> 中访问 <code>http://localhost:3456</code>，点击地址栏右侧 <b>「安装应用」</b> 图标即可安装为独立桌面软件。</p></div>
-    <div class="detail-section"><div class="detail-label">📱 手机访问与安装（还能共享电脑的本地 Qwen！）</div><p style="margin:4px 0 0;font-size:14px;"><b>同 Wi-Fi 使用（带本地 Qwen AI）：</b>手机打开 <code>start.bat</code> 窗口显示的局域网地址 <code>http://192.168.x.x:3456</code>，手机即可直接调用你电脑上的 Qwen 外教！<br/><b>随时随地离线安装为 App：</b>将本文件夹拖入 Cloudflare Pages / Netlify / GitHub Pages 生成 HTTPS 链接，iPhone 用 Safari「添加到主屏幕」，安卓用 Chrome「安装应用」。</p></div>
+  openModal('桌面端安装说明', `
+    <div class="detail-section" style="margin-top:0;"><div class="detail-label">Windows / macOS</div><p style="margin:4px 0 0;font-size:13.5px;line-height:1.65;">双击项目目录中的 <code>start.bat</code>，在 Chrome / Edge 打开 <code>http://localhost:3456</code>，点击地址栏右侧「安装应用」即可作为独立桌面软件使用。</p></div>
   `);
 }
 
 function openQwenSetupGuide() {
-  openModal('🤖 本地 Qwen 大模型一键配置指南', `
-    <div class="detail-section" style="margin-top:0;"><div class="detail-label">第 1 步：一键安装 Ollama 并拉取 Qwen</div><p style="margin:4px 0 0;font-size:14px;">直接双击项目目录中的 <b><code>setup-qwen.bat</code></b>，脚本会自动检测并安装 Ollama，并让你选择拉取：<br/>• <code>qwen2.5:7b</code>（推荐，英语教学与雅思批改效果极佳）<br/>• <code>qwen2.5:3b</code>（轻量极速，普通轻薄本也能流畅运行）<br/>• <code>qwen2.5:14b</code>（高阶旗舰，适合 16GB+ 显存/大内存）</p></div>
-    <div class="detail-section"><div class="detail-label">第 2 步：启动 LexiFlow 并自动连接</div><p style="margin:4px 0 0;font-size:14px;">双击 <b><code>start.bat</code></b> 启动本软件。LexiFlow 内置了本地代理，<b>电脑端和同 Wi-Fi 手机端</b>都无需配置跨域，点击「🔄 检测连接」即可直接开始与本地 Qwen 对话！</p></div>
+  openModal('本地 Ollama 配置说明', `
+    <div class="detail-section" style="margin-top:0;"><div class="detail-label">1. 拉取模型</div><p style="margin:4px 0 0;font-size:13.5px;line-height:1.65;">在电脑终端运行 <code>ollama pull qwen2.5:7b</code>（或双击项目内的 <code>setup-qwen.bat</code>）。</p></div>
+    <div class="detail-section"><div class="detail-label">2. 启动并连接</div><p style="margin:4px 0 0;font-size:13.5px;line-height:1.65;">双击 <code>start.bat</code> 启动电脑端，返回此处点击「保存并测试连接」即可免费离线对话。</p></div>
   `);
 }
 
@@ -1263,6 +1291,32 @@ document.addEventListener('click', async (e) => {
   const action = el.dataset.action;
 
   if (action === 'open-settings') openSettingsDrawer();
+  else if (action === 'set-opt') {
+    const key = el.dataset.key;
+    const raw = el.dataset.val;
+    const val = key === 'rate' ? Number(raw) : raw;
+    store.updateSettings({ [key]: val });
+    render();
+  } else if (action === 'step-goal') {
+    const next = Math.max(5, Math.min(200, (store.state.settings.dailyGoal || 20) + Number(el.dataset.delta || 0)));
+    store.updateSettings({ dailyGoal: next });
+    render();
+  } else if (action === 'toggle-auto-speak') {
+    store.updateSettings({ autoSpeak: !store.state.settings.autoSpeak });
+    render();
+  } else if (action === 'pick-provider') {
+    const pid = el.dataset.val;
+    const info = AI_PROVIDERS[pid] || AI_PROVIDERS.deepseek;
+    const patch = { aiProvider: pid };
+    if (pid !== 'ollama') {
+      patch.cloudBaseUrl = info.baseUrl;
+      patch.cloudModel = info.defaultModel;
+      patch.cloudApiKey = getProviderKey(store.state.settings, pid);
+    }
+    store.updateSettings(patch);
+    refreshQwenStatus(false, false);
+    render();
+  }
   else if (action === 'free-speak') {
     const txt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
     if (!txt) { showToast('请先输入或说出任意英文句子'); return; }
