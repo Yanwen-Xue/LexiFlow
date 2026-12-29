@@ -227,8 +227,8 @@ function setGlobalTrack(track) {
   ui.activeArticleId = null;
   if (track === 'ielts') resetAiScenario('ielts-speaking');
   else if (track === 'daily') resetAiScenario('daily-cafe');
-  const labels = { all: '全部学习模式', ielts: '🎓 雅思专攻模式', daily: '💬 日常对话与俚语模式' };
-  showToast(`已切换为：${labels[track] || track}`);
+  const labels = { all: '全部模式', ielts: '雅思模式', daily: '日常模式' };
+  showToast(`已切换：${labels[track] || track}`);
   render();
 }
 
@@ -431,7 +431,7 @@ function renderVocab() {
       <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
         ${[['flashcard', '背词'], ['choice', '选义'], ['spelling', '拼写']].map(([val, label]) => `<button class="pill ${ui.vocabMode === val ? 'active' : ''}" data-action="vocab-mode" data-val="${val}">${label}</button>`).join('')}
       </div>
-      ${ui.vocabFilter === 'wordbook' ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12.5px;color:var(--text-muted);"><span>正在复习生词本</span><button class="text-action" style="color:var(--text);font-weight:600;" data-action="vocab-filter" data-val="${store.state.settings.track || 'all'}">返回全部词库</button></div>` : ''}
+      ${ui.vocabFilter === 'wordbook' || ui.vocabFilter === 'mistakes' ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12.5px;color:var(--text-muted);"><span>${ui.vocabFilter === 'mistakes' ? '正在复习错题本' : '正在复习生词本'}</span><button class="text-action" style="color:var(--text);font-weight:600;" data-action="vocab-filter" data-val="${store.state.settings.track || 'all'}">返回全部词库</button></div>` : ''}
     </div>
   `;
 
@@ -561,14 +561,13 @@ function renderVocab() {
           : `<div style="margin-bottom:14px;"><button class="text-action" style="color:var(--text-secondary);text-decoration:underline;" data-action="spelling-show-hint">词根提示</button></div>`
         ) : ''}
         <form id="spelling-form" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input class="text-input" id="spelling-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入英文拼写（首字母：${escapeHtml(word.word[0])}...）" style="flex:1;min-width:180px;" />
-          <button class="btn btn-primary" type="submit">核对</button>
+          <input class="text-input" id="spelling-input" value="${escapeHtml(ui.spellingFeedback ? ui.spellingFeedback.typed : '')}" ${ui.spellingFeedback ? 'readonly' : ''} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入英文拼写（首字母：${escapeHtml(word.word[0])}...）" style="flex:1;min-width:180px;" />
+          <button class="btn btn-primary" type="submit">${ui.spellingFeedback ? '下一个' : '核对'}</button>
         </form>
         ${ui.spellingFeedback ? `
           <div class="detail-section" style="margin-top:14px;">
             <div style="font-weight:700;color:${ui.spellingFeedback.ok ? 'var(--success)' : 'var(--danger)'};">${ui.spellingFeedback.ok ? '拼写正确' : `正确拼写：${escapeHtml(word.word)}`}</div>
             ${!ui.spellingFeedback.ok && ui.spellingFeedback.typed ? `<div style="font-size:13px;color:var(--text-muted);margin-top:4px;">你输入的是：${escapeHtml(ui.spellingFeedback.typed)}</div>` : ''}
-            <div style="margin-top:10px;"><button class="btn btn-primary btn-sm" data-action="vocab-next">下一个</button></div>
           </div>
         ` : ''}
       </div>
@@ -578,7 +577,7 @@ function renderVocab() {
   contentEl.innerHTML = compactBar + bodyHtml;
 }
 
-function renderRoots() {
+function buildRootsListHtml() {
   const q = ui.rootSearch.trim().toLowerCase();
   const list = WORD_ROOTS.filter((r) => {
     return (
@@ -589,11 +588,8 @@ function renderRoots() {
       r.words.some((w) => w.toLowerCase().includes(q))
     );
   });
-
-  contentEl.innerHTML = `
-    <div style="margin-bottom:14px;">
-      <input class="text-input" id="root-search-input" value="${escapeHtml(ui.rootSearch)}" placeholder="搜索词根、词缀或派生词（共 ${WORD_ROOTS.length} 组）" />
-    </div>
+  if (!list.length) return `<div class="card" style="text-align:center;padding:30px;color:var(--text-muted);">未找到匹配的词根或派生词</div>`;
+  return `
     <div class="roots-grid">
       ${list.map((r) => `
         <div class="card" style="display:flex;flex-direction:column;gap:8px;padding:16px 18px;">
@@ -619,7 +615,16 @@ function renderRoots() {
   `;
 }
 
-function renderSlang() {
+function renderRoots() {
+  contentEl.innerHTML = `
+    <div style="margin-bottom:14px;">
+      <input class="text-input" id="root-search-input" value="${escapeHtml(ui.rootSearch)}" placeholder="搜索词根、词缀或派生词（共 ${WORD_ROOTS.length} 组）" />
+    </div>
+    <div id="roots-results-host">${buildRootsListHtml()}</div>
+  `;
+}
+
+function buildSlangListHtml() {
   const q = ui.slangSearch.trim().toLowerCase();
   const list = BUILTIN_SLANG.filter((s) =>
     !q ||
@@ -627,10 +632,9 @@ function renderSlang() {
     s.meaningZh.toLowerCase().includes(q) ||
     s.exampleEn.toLowerCase().includes(q)
   );
+  if (!list.length) return `<div class="card" style="text-align:center;padding:30px;color:var(--text-muted);">未找到匹配的俚语</div>`;
   const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
-
-  contentEl.innerHTML = `
-    <div style="margin-bottom:14px;"><input class="text-input" id="slang-search-input" value="${escapeHtml(ui.slangSearch)}" placeholder="搜索俚语或中文含义" /></div>
+  return `
     <div class="word-list">
       ${list.map((s) => `
         <div class="word-card-clean">
@@ -649,6 +653,13 @@ function renderSlang() {
         </div>
       `).join('')}
     </div>
+  `;
+}
+
+function renderSlang() {
+  contentEl.innerHTML = `
+    <div style="margin-bottom:14px;"><input class="text-input" id="slang-search-input" value="${escapeHtml(ui.slangSearch)}" placeholder="搜索俚语或中文含义" /></div>
+    <div id="slang-results-host">${buildSlangListHtml()}</div>
   `;
 }
 
@@ -743,9 +754,9 @@ function renderListening() {
       </div>
       ${ui.listenHint ? `<div class="detail-section" style="margin:0 0 14px;"><div style="font-size:14px;font-weight:600;">${escapeHtml(item.exampleZh)}</div></div>` : ''}
       <form id="dictation-form">
-        <textarea class="textarea" id="dictation-input" rows="3" placeholder="输入听到的英文句子..."></textarea>
+        <textarea class="textarea" id="dictation-input" rows="3" ${ui.listenResult ? 'readonly' : ''} placeholder="输入听到的英文句子...">${escapeHtml(ui.listenResult ? ui.listenResult.typed : '')}</textarea>
         <div style="margin-top:10px;">
-          <button class="btn btn-soft btn-block" type="submit">核对</button>
+          <button class="btn ${ui.listenResult ? 'btn-primary' : 'btn-soft'} btn-block" type="submit">${ui.listenResult ? '下一句' : '核对'}</button>
         </div>
       </form>
       ${ui.listenResult ? `
@@ -1106,8 +1117,56 @@ function openBulkImportModal() {
   `);
 }
 
-function renderWordbook() {
+function buildWordbookListHtml(scope) {
   const all = store.getAllVocab();
+  const q = ui.wordbookSearch.trim().toLowerCase();
+  const baseList = scope === 'saved' ? all.filter((w) => store.isInWordbook(w.id)) : all;
+  const list = q ? baseList.filter((w) => w.word.toLowerCase().includes(q) || w.meaningZh.toLowerCase().includes(q) || (w.root || '').toLowerCase().includes(q)) : baseList;
+  const shownList = list.slice(0, ui.wordbookLimit);
+  const remaining = list.length - shownList.length;
+  const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
+
+  if (list.length === 0) {
+    return q
+      ? `<div class="card" style="text-align:center;padding:30px;color:var(--text-muted);">未找到匹配的单词</div>`
+      : `<div class="card" style="text-align:center;padding:36px 16px;"><p style="margin:0 0 14px;color:var(--text-muted);">生词本还是空的</p><button class="btn btn-primary" data-action="wb-scope" data-val="all">浏览全部词库</button></div>`;
+  }
+
+  return `
+    <div class="word-list">
+      ${shownList.map((w) => {
+        const saved = store.isInWordbook(w.id);
+        const isCustom = w.id.startsWith('custom-');
+        const prog = store.state.progress[w.id];
+        const statusCls = !prog ? '' : prog.interval >= 6 ? 'badge badge-success' : 'badge badge-primary';
+        const statusText = !prog ? '' : prog.interval >= 6 ? '已掌握' : '学习中';
+        return `
+          <div class="word-card-clean">
+            <div class="word-card-main" data-action="lookup-word" data-word="${escapeHtml(w.word)}">
+              <div class="word-card-title">${escapeHtml(w.word)}</div>
+              <div class="word-card-sub">
+                <span>${escapeHtml(w.meaningZh.split(/[；;]/)[0])}</span>
+              </div>
+            </div>
+            <div class="word-card-right">
+              ${statusText ? `<span class="${statusCls}">${statusText}</span>` : ''}
+              <div class="word-card-actions">
+                <button class="speaker-circle" data-action="speak-word" data-text="${escapeHtml(w.word)}" title="朗读">${speakerSvg}</button>
+                ${isCustom
+                  ? `<button class="text-action danger" data-action="delete-custom" data-id="${w.id}">删除</button>`
+                  : `<button class="text-action" data-action="toggle-wordbook" data-id="${w.id}">${saved ? '移出' : '收藏'}</button>`
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+    ${remaining > 0 ? `<div style="text-align:center;margin-top:16px;"><button class="btn btn-soft" data-action="wb-load-more">加载更多</button></div>` : ''}
+  `;
+}
+
+function renderWordbook() {
   const scope = ['saved', 'all', 'roots', 'slang'].includes(ui.wordbookScope) ? ui.wordbookScope : 'all';
   const scopeBar = `
     <div style="margin-bottom:12px;">
@@ -1131,53 +1190,15 @@ function renderWordbook() {
     return;
   }
 
-  const q = ui.wordbookSearch.trim().toLowerCase();
-  const baseList = scope === 'saved' ? all.filter((w) => store.isInWordbook(w.id)) : all;
-  const list = q ? baseList.filter((w) => w.word.toLowerCase().includes(q) || w.meaningZh.toLowerCase().includes(q) || (w.root || '').toLowerCase().includes(q)) : baseList;
-  const shownList = list.slice(0, ui.wordbookLimit);
-  const remaining = list.length - shownList.length;
-
-  const speakerSvg = `<svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
-
   contentEl.innerHTML = `
     ${scopeBar}
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
       <input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词或释义" />
-      ${scope === 'saved' && store.state.wordbook.length > 0 ? `<button class="btn btn-sm btn-primary" data-action="study-wordbook">复习生词</button>` : ''}
+      ${scope === 'saved' && store.state.wordbook.length > 0 ? `<button class="btn btn-sm btn-primary" data-action="study-wordbook">复习</button>` : ''}
+      ${scope === 'saved' && store.state.mistakes.length > 0 ? `<button class="btn btn-sm" data-action="study-mistakes">错题 ${store.state.mistakes.length}</button>` : ''}
       <button class="btn btn-sm btn-soft" data-action="open-add-word">＋ 添加</button>
     </div>
-    ${list.length === 0 ? `<div class="card" style="text-align:center;padding:36px 16px;"><p style="margin:0 0 14px;color:var(--text-muted);">生词本还是空的</p><button class="btn btn-primary" data-action="wb-scope" data-val="all">浏览全部词库</button></div>` : `
-      <div class="word-list">
-        ${shownList.map((w) => {
-          const saved = store.isInWordbook(w.id);
-          const isCustom = w.id.startsWith('custom-');
-          const prog = store.state.progress[w.id];
-          const statusCls = !prog ? '' : prog.interval >= 6 ? 'badge badge-success' : 'badge badge-primary';
-          const statusText = !prog ? '' : prog.interval >= 6 ? '已掌握' : '学习中';
-          return `
-            <div class="word-card-clean">
-              <div class="word-card-main" data-action="lookup-word" data-word="${escapeHtml(w.word)}">
-                <div class="word-card-title">${escapeHtml(w.word)}</div>
-                <div class="word-card-sub">
-                  <span>${escapeHtml(w.meaningZh.split(/[；;]/)[0])}</span>
-                </div>
-              </div>
-              <div class="word-card-right">
-                ${statusText ? `<span class="${statusCls}">${statusText}</span>` : ''}
-                <div class="word-card-actions">
-                  <button class="speaker-circle" data-action="speak-word" data-text="${escapeHtml(w.word)}" title="朗读">${speakerSvg}</button>
-                  ${isCustom
-                    ? `<button class="text-action danger" data-action="delete-custom" data-id="${w.id}">删除</button>`
-                    : `<button class="text-action" data-action="toggle-wordbook" data-id="${w.id}">${saved ? '移出' : '收藏'}</button>`
-                  }
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-      ${remaining > 0 ? `<div style="text-align:center;margin-top:16px;"><button class="btn btn-soft" data-action="wb-load-more">加载更多</button></div>` : ''}
-    `}
+    <div id="wb-results-host">${buildWordbookListHtml(scope)}</div>
   `;
 }
 
@@ -1671,6 +1692,7 @@ document.addEventListener('click', async (e) => {
     }
   } else if (action === 'wb-scope') { ui.wordbookScope = el.dataset.val; ui.wordbookLimit = 50; render(); }
   else if (action === 'study-wordbook') { ui.vocabFilter = 'wordbook'; ui.currentWordId = null; setTab('vocab'); }
+  else if (action === 'study-mistakes') { ui.vocabFilter = 'mistakes'; ui.currentWordId = null; setTab('vocab'); }
   else if (action === 'open-add-word') openModal('添加自定义单词', renderAddWordFormHtml(''));
   else if (action === 'delete-custom') {
     const id = el.dataset.id;
@@ -1761,23 +1783,42 @@ async function sendGeminiMessage(text) {
 document.addEventListener('submit', async (e) => {
   if (e.target.id === 'spelling-form') {
     e.preventDefault();
-    const inputEl = document.getElementById('spelling-input');
     const word = getCurrentVocabWord();
-    if (!word || !inputEl) return;
-    const typed = inputEl.value.trim().toLowerCase();
-    const ok = typed === word.word.toLowerCase();
+    if (!word) return;
+    if (ui.spellingFeedback) {
+      advanceVocabWord(word.id);
+      render();
+      return;
+    }
+    const inputEl = document.getElementById('spelling-input');
+    if (!inputEl) return;
+    const typed = inputEl.value.trim();
+    if (!typed) return;
+    const ok = typed.toLowerCase() === word.word.toLowerCase();
     ui.spellingFeedback = { ok, typed };
     store.reviewWord(word.id, ok ? 2 : 0);
     speak(word.word);
     render();
   } else if (e.target.id === 'dictation-form') {
     e.preventDefault();
-    const inputEl = document.getElementById('dictation-input');
     const item = ensureListenPool();
-    if (!item || !inputEl) return;
-    const target = ui.listenMode === 'word' ? item.word : item.exampleEn;
-    ui.listenResult = compareTextWords(target, inputEl.value);
-    store.logListening(ui.listenResult.score >= 85, item.id);
+    if (!item) return;
+    if (ui.listenResult) {
+      ui.listenIndex = (ui.listenIndex + 1) % Math.max(1, ui.listenPool.length);
+      ui.listenHint = false;
+      ui.listenResult = null;
+      render();
+      const nextItem = ensureListenPool();
+      if (nextItem) speak(nextItem.exampleEn);
+      return;
+    }
+    const inputEl = document.getElementById('dictation-input');
+    if (!inputEl) return;
+    const typed = inputEl.value.trim();
+    if (!typed) return;
+    const cmp = compareTextWords(item.exampleEn, typed);
+    ui.listenResult = { ...cmp, typed };
+    store.logListening(cmp.score >= 85, item.id);
     render();
   } else if (e.target.id === 'add-word-form') {
     e.preventDefault();
@@ -1803,23 +1844,38 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
+function updateSearchResults(targetId, value) {
+  if (targetId === 'wb-search-input') {
+    ui.wordbookSearch = value;
+    ui.wordbookLimit = 50;
+    const host = document.getElementById('wb-results-host');
+    const scope = ['saved', 'all', 'roots', 'slang'].includes(ui.wordbookScope) ? ui.wordbookScope : 'all';
+    if (host) host.innerHTML = buildWordbookListHtml(scope);
+  } else if (targetId === 'root-search-input') {
+    ui.rootSearch = value;
+    const host = document.getElementById('roots-results-host');
+    if (host) host.innerHTML = buildRootsListHtml();
+  } else if (targetId === 'slang-search-input') {
+    ui.slangSearch = value;
+    const host = document.getElementById('slang-results-host');
+    if (host) host.innerHTML = buildSlangListHtml();
+  }
+}
+
+let isImeComposing = false;
+document.addEventListener('compositionstart', () => { isImeComposing = true; });
+document.addEventListener('compositionend', (e) => {
+  isImeComposing = false;
+  if (e.target?.id) updateSearchResults(e.target.id, e.target.value);
+});
+
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'wb-search-input') {
-    ui.wordbookSearch = e.target.value; renderWordbook();
-    const el = document.getElementById('wb-search-input');
-    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  if (['wb-search-input', 'root-search-input', 'slang-search-input'].includes(e.target.id)) {
+    if (!isImeComposing) updateSearchResults(e.target.id, e.target.value);
   } else if (e.target.id === 'ai-chat-input') {
     ui.aiInputDraft = e.target.value;
   } else if (e.target.id === 'free-sentence-input') {
     ui.freeSentence = e.target.value;
-  } else if (e.target.id === 'root-search-input') {
-    ui.rootSearch = e.target.value; renderWordbook();
-    const el = document.getElementById('root-search-input');
-    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
-  } else if (e.target.id === 'slang-search-input') {
-    ui.slangSearch = e.target.value; renderWordbook();
-    const el = document.getElementById('slang-search-input');
-    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   } else if (e.target.id === 'set-cloud-key') {
     const pid = store.state.settings.aiProvider || 'deepseek';
     const k = e.target.value.trim();

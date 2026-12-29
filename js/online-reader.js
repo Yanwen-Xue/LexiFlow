@@ -92,9 +92,12 @@ function splitBodyIntoParagraphs(bodyText = '', maxParagraphs = 8) {
   return rawParas.slice(0, maxParagraphs).map((en) => ({ en, zh: '' }));
 }
 
+let guardianSectionIdx = 0;
+
 async function fetchFromGuardian() {
-  const sections = ['science', 'environment', 'technology', 'culture', 'education'];
-  const pick = sections[Math.floor(Math.random() * sections.length)];
+  const sections = ['science', 'environment', 'technology', 'culture', 'education', 'society'];
+  const pick = sections[guardianSectionIdx % sections.length];
+  guardianSectionIdx += 1;
   const url = `https://content.guardianapis.com/search?api-key=test&section=${pick}&order-by=newest&show-fields=bodyText,trailText,wordcount&page-size=10`;
   const data = await httpGetJson(url, 10000);
   const results = data?.response?.results || [];
