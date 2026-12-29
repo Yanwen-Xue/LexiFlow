@@ -3,12 +3,35 @@ import { EXTRA_ARTICLES } from './data-articles-extra.js';
 import { IELTS_EXAM_ARTICLES } from './data-articles-ielts.js';
 import { WORD_ROOTS } from './data-roots.js';
 import { BUILTIN_SLANG } from './data-slang.js';
+import { LANG_PACKS } from './data-lang-packs.js';
 import { store, getTodayKey } from './store.js';
-import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
+import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition, startHoldRecognition } from './speech.js';
 import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS, getProviderKey } from './ai.js';
 import { getCachedOnlineArticles, isOnlineCacheStale, fetchOnlineArticles, lookupWordOnline } from './online-reader.js';
 
 const BUILTIN_ARTICLES = [...IELTS_EXAM_ARTICLES, ...BASE_ARTICLES, ...EXTRA_ARTICLES];
+
+function getActiveLang() {
+  const l = store.state.settings.lang || 'en';
+  return (l === 'ja' || l === 'es') ? l : 'en';
+}
+
+function getActiveSpeechLang() {
+  const l = getActiveLang();
+  if (l === 'ja') return 'ja-JP';
+  if (l === 'es') return 'es-ES';
+  return store.state.settings.accent || 'en-GB';
+}
+
+function getActiveRoots() {
+  const l = getActiveLang();
+  return l !== 'en' && LANG_PACKS[l] ? LANG_PACKS[l].roots : WORD_ROOTS;
+}
+
+function getActiveSlang() {
+  const l = getActiveLang();
+  return l !== 'en' && LANG_PACKS[l] ? LANG_PACKS[l].slang : BUILTIN_SLANG;
+}
 const AI_CHAT_STORAGE_KEY = 'lexiflow_ai_chat_v1';
 
 function loadSavedAiChat() {
@@ -71,6 +94,7 @@ const ui = {
   aiScenarioId: store.state.settings.track === 'daily' ? 'daily-cafe' : 'ielts-speaking',
   aiMessages: loadSavedAiChat(),
   aiInputDraft: '',
+  aiVoiceMode: false,
   aiBusy: false,
   aiVoiceListening: false,
   aiWritingInput: '',
@@ -176,19 +200,24 @@ function closeModal() {
 }
 
 function speak(text, onEnd) {
-  const { accent, rate } = store.state.settings;
-  speakText(text, { accent, rate, onEnd });
+  const { rate } = store.state.settings;
+  speakText(text, { accent: getActiveSpeechLang(), rate, onEnd });
 }
 
 function syncHeaderAndTheme() {
   const { accent, theme, track } = store.state.settings;
+  const lang = getActiveLang();
   document.documentElement.setAttribute('data-theme', theme);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#111113' : '#f7f7f5');
-  const trackLabel = track === 'ielts' ? '雅思 IELTS' : track === 'daily' ? '日常与俚语' : '雅思与日常';
-  const accentLabel = accent === 'en-GB' ? '英音' : '美音';
   if (pageKickerEl) {
-    pageKickerEl.textContent = `LEXIFLOW · ${trackLabel} · ${accentLabel}`;
+    if (lang !== 'en' && LANG_PACKS[lang]) {
+      pageKickerEl.textContent = `LEXIFLOW · ${LANG_PACKS[lang].kicker}`;
+    } else {
+      const trackLabel = track === 'ielts' ? '雅思 IELTS' : track === 'daily' ? '日常与俚语' : '雅思与日常';
+      const accentLabel = accent === 'en-GB' ? '英音' : '美音';
+      pageKickerEl.textContent = `LEXIFLOW · ${trackLabel} · ${accentLabel}`;
+    }
   }
   document.querySelectorAll('[data-track]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.track === (track || 'all'));
@@ -276,6 +305,8 @@ function setTab(tab) {
 }
 
 function getAllArticles() {
+  const l = getActiveLang();
+  if (l !== 'en' && LANG_PACKS[l]) return LANG_PACKS[l].articles;
   return [...ui.onlineArticles, ...BUILTIN_ARTICLES];
 }
 
@@ -300,10 +331,14 @@ async function loadLiveArticles(force = false) {
 
 function speakExampleAudio(folder, id, text, rateOverride = null) {
   const rate = rateOverride ?? store.state.settings.rate;
+  if (getActiveLang() !== 'en') {
+    speakText(text, { accent: getActiveSpeechLang(), rate });
+    return;
+  }
   const url = `./audio/${folder}/${id}.mp3`;
   playAudioFile(url, {
     rate,
-    onFail: () => speakText(text, { accent: store.state.settings.accent, rate })
+    onFail: () => speakText(text, { accent: getActiveSpeechLang(), rate })
   });
 }
 
@@ -343,12 +378,14 @@ async function openQwenWordDeepDive(wordObj, contextText = '') {
     `<div style="padding:20px 0;text-align:center;color:var(--text-muted);">正在调用 <b>${escapeHtml(modelLabel)}</b> 生成解析...</div>`
   );
   try {
+    const lang = getActiveLang();
+    const langName = lang === 'ja' ? '日语' : lang === 'es' ? '西班牙语' : '英语';
     const ctxPrompt = contextText ? `\n该词出现在以下原句语境中，请重点解释它在这句话里的含义：\n"${contextText.slice(0, 360)}"\n` : '';
     const reply = await askAi({
       settings: store.state.settings,
       messages: [
-        { role: 'system', content: '你是一位精通雅思与地道日常口语的英语词汇老师。请用清晰简洁的中文+英文结构回答，不要废话。' },
-        { role: 'user', content: `请深度精讲英文单词 "${wordText}"：${ctxPrompt}\n1. 核心词义与词根词缀联想\n2. 雅思高频替换词与搭配\n3. 1个自然英文例句（附中文）` }
+        { role: 'system', content: `你是一位精通${langName}教学与地道口语的语言老师。请用清晰简洁的中文+${langName}结构回答，不要废话。` },
+        { role: 'user', content: `请深度精讲${langName}词条 "${wordText}"：${ctxPrompt}\n1. 核心含义与构词/词根记忆联想\n2. 常见搭配与地道用法\n3. 1个自然例句（附中文）` }
       ],
       temperature: 0.6
     });
@@ -442,8 +479,11 @@ function renderVocab() {
 
   const mem = store.getWordMemoryInfo(word.id);
   const { accent } = store.state.settings;
-  const activePhon = accent === 'en-US' ? (word.phoneticUS || word.phoneticUK || '') : (word.phoneticUK || word.phoneticUS || '');
-  const accentTag = accent === 'en-US' ? '美' : '英';
+  const lang = getActiveLang();
+  const activePhon = lang !== 'en'
+    ? (word.phoneticUK || '')
+    : (accent === 'en-US' ? (word.phoneticUS || word.phoneticUK || '') : (word.phoneticUK || word.phoneticUS || ''));
+  const accentTag = lang === 'ja' ? '日' : lang === 'es' ? '西' : (accent === 'en-US' ? '美' : '英');
   let bodyHtml = '';
 
   if (ui.vocabMode === 'flashcard') {
@@ -579,7 +619,7 @@ function renderVocab() {
 
 function buildRootsListHtml() {
   const q = ui.rootSearch.trim().toLowerCase();
-  const list = WORD_ROOTS.filter((r) => {
+  const list = getActiveRoots().filter((r) => {
     return (
       !q ||
       r.root.toLowerCase().includes(q) ||
@@ -618,7 +658,7 @@ function buildRootsListHtml() {
 function renderRoots() {
   contentEl.innerHTML = `
     <div style="margin-bottom:14px;">
-      <input class="text-input" id="root-search-input" value="${escapeHtml(ui.rootSearch)}" placeholder="搜索词根、词缀或派生词（共 ${WORD_ROOTS.length} 组）" />
+      <input class="text-input" id="root-search-input" value="${escapeHtml(ui.rootSearch)}" placeholder="搜索词根、词缀或派生词（共 ${getActiveRoots().length} 组）" />
     </div>
     <div id="roots-results-host">${buildRootsListHtml()}</div>
   `;
@@ -626,7 +666,7 @@ function renderRoots() {
 
 function buildSlangListHtml() {
   const q = ui.slangSearch.trim().toLowerCase();
-  const list = BUILTIN_SLANG.filter((s) =>
+  const list = getActiveSlang().filter((s) =>
     !q ||
     s.expr.toLowerCase().includes(q) ||
     s.meaningZh.toLowerCase().includes(q) ||
@@ -817,7 +857,7 @@ function tokenizeParagraph(text) {
 }
 
 function openSlangLookupModal(slangId) {
-  const s = BUILTIN_SLANG.find((x) => x.id === slangId);
+  const s = getActiveSlang().find((x) => x.id === slangId);
   if (!s) return;
   speak(s.expr);
   openModal(s.expr, `
@@ -913,19 +953,30 @@ function renderReading() {
     return;
   }
 
-  const filter = ['online', 'ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all';
+  const lang = getActiveLang();
+  const filter = lang !== 'en'
+    ? (['ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all')
+    : (['online', 'ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all');
   const filtered = allArts.filter((a) => filter === 'all' || a.category === filter);
 
   contentEl.innerHTML = `
     <div style="margin-bottom:12px;">
-      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr);">
-        <button class="pill ${filter === 'online' ? 'active' : ''}" data-action="reading-filter" data-val="online">外刊</button>
-        <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">雅思</button>
-        <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常</button>
-        <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
-      </div>
+      ${lang === 'en' ? `
+        <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr);">
+          <button class="pill ${filter === 'online' ? 'active' : ''}" data-action="reading-filter" data-val="online">外刊</button>
+          <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">雅思</button>
+          <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常</button>
+          <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
+        </div>
+      ` : `
+        <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+          <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
+          <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">${lang === 'ja' ? 'JLPT 进阶' : 'DELE 进阶'}</button>
+          <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常情景</button>
+        </div>
+      `}
     </div>
-    ${filter === 'online' || filter === 'all' ? `
+    ${lang === 'en' && (filter === 'online' || filter === 'all') ? `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:12.5px;color:var(--text-muted);">
         <span>${ui.onlineLoading ? '正在联网抓取最新外刊长文...' : ui.onlineArticles.length ? `已缓存 ${ui.onlineArticles.length} 篇联网外刊（离线可读）` : (ui.onlineError || '联网后自动抓取原版英文长文')}</span>
         <button class="text-action" style="color:var(--text);font-weight:600;" data-action="refresh-online-articles">${ui.onlineLoading ? '加载中' : '刷新外刊'}</button>
@@ -961,16 +1012,26 @@ function renderReading() {
 
 function renderAiTutor() {
   const s = store.state.settings;
+  const lang = getActiveLang();
   const provider = s.aiProvider || 'deepseek';
   const hasKey = provider === 'ollama' ? true : Boolean(getProviderKey(s, provider));
   const modelLabel = getActiveModelLabel();
 
   const speakerIco = `<svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
   const copyIco = `<svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
-  const micIco = `<svg class="ico" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`;
+  const voiceWaveIco = `<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9.5a3.5 3.5 0 0 1 0 5"/><path d="M12.5 7.5a6.5 6.5 0 0 1 0 9"/></svg>`;
+  const keyboardIco = `<svg class="ico" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="10" x2="6.01" y2="10"/><line x1="10" y1="10" x2="10.01" y2="10"/><line x1="14" y1="10" x2="14.01" y2="10"/><line x1="18" y1="10" x2="18.01" y2="10"/><line x1="7" y1="15" x2="17" y2="15"/></svg>`;
   const sendIco = `<svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`;
 
-  const starters = [
+  const starters = lang === 'ja' ? [
+    { label: '东京咖啡馆点单', prompt: 'こんにちは！東京のカフェで店員さん役をしてください。自然な日本語で話しかけて、間違いがあれば優しく直してください。' },
+    { label: 'JLPT 口语自由聊', prompt: '日本語で日常会話の練習をしたいです。楽しい質問から始めてください。' },
+    { label: '帮我润色日语', prompt: '私が書いた日本語の文を、もっと自然なネイティブ表現に直してください。準備はいいですか？' }
+  ] : lang === 'es' ? [
+    { label: '马德里餐厅点餐', prompt: '¡Hola! Actúa como camarero en un restaurante de Madrid y practiquemos español juntos.' },
+    { label: '西语日常闲聊', prompt: '¡Hola! Quiero practicar conversación cotidiana en español. Hazme una pregunta interesante.' },
+    { label: '帮我润色西语', prompt: 'Quiero que corrijas mis frases en español y me sugieras expresiones más naturales.' }
+  ] : [
     { label: '自由英语闲聊', prompt: "Hi! Let's have a casual English conversation. Please ask me a fun opening question and gently correct my mistakes." },
     { label: '模拟雅思口语', prompt: 'Please act as an IELTS Speaking examiner and start a Part 1 interview with me.' },
     { label: '帮我润色英文', prompt: 'I want you to polish my English sentences into more natural, Band 7.5+ expressions. Ready?' }
@@ -990,8 +1051,8 @@ function renderAiTutor() {
 
   const feedHtml = !hasMsgs
     ? `<div class="gemini-empty">
-         <h2 class="gemini-greeting">Hi，想聊点什么？</h2>
-         <p class="gemini-sub">直接用英语对话、让我扮演任何角色，或发一段英文让我润色</p>
+         <h2 class="gemini-greeting">${lang === 'ja' ? 'こんにちは，聊点什么？' : lang === 'es' ? '¡Hola! 聊点什么？' : 'Hi，想聊点什么？'}</h2>
+         <p class="gemini-sub">自由对话、角色扮演，或长按下方输入框直接语音对话</p>
          <div class="gemini-starters">
            ${starters.map((st) => `<button class="starter-chip" data-action="ai-starter" data-prompt="${escapeHtml(st.prompt)}">${escapeHtml(st.label)}</button>`).join('')}
          </div>
@@ -1017,10 +1078,13 @@ function renderAiTutor() {
       ${feedHtml}
     </div>
     <div class="gemini-composer-dock">
-      <form class="gemini-composer" id="ai-chat-form">
-        <input class="gemini-input" id="ai-chat-input" value="${escapeHtml(ui.aiInputDraft)}" placeholder="问我任何英语问题，或直接开口说..." autocomplete="off" ${ui.aiBusy ? 'disabled' : ''} />
-        ${isRecognitionSupported() ? `<button class="composer-circle ${ui.aiVoiceListening ? 'recording' : ''}" type="button" data-action="ai-voice-input" title="语音输入" ${ui.aiBusy ? 'disabled' : ''}>${micIco}</button>` : ''}
-        <button class="composer-circle composer-send" type="submit" title="发送" ${ui.aiBusy ? 'disabled' : ''}>${sendIco}</button>
+      <form class="gemini-composer" id="ai-chat-form" style="padding-left:8px;">
+        <button class="composer-circle" type="button" data-action="ai-toggle-voice-mode" title="${ui.aiVoiceMode ? '切换键盘输入' : '切换按住说话'}" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiVoiceMode ? keyboardIco : voiceWaveIco}</button>
+        ${ui.aiVoiceMode
+          ? `<button class="wechat-hold-btn" type="button" id="wechat-hold-btn" ${ui.aiBusy ? 'disabled' : ''}>按住 说话</button>`
+          : `<input class="gemini-input" id="ai-chat-input" value="${escapeHtml(ui.aiInputDraft)}" placeholder="输入消息，或长按此处按住说话..." autocomplete="off" ${ui.aiBusy ? 'disabled' : ''} />
+             <button class="composer-circle composer-send" type="submit" title="发送" ${ui.aiBusy ? 'disabled' : ''}>${sendIco}</button>`
+        }
       </form>
     </div>
   `;
@@ -1224,22 +1288,33 @@ function renderSettingsDrawer() {
 
   drawerBodyEl.innerHTML = `
     <div class="drawer-section">
+      <div class="drawer-section-title">学习语言</div>
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+        <button class="pill ${getActiveLang() === 'en' ? 'active' : ''}" data-action="switch-lang" data-val="en">English</button>
+        <button class="pill ${getActiveLang() === 'ja' ? 'active' : ''}" data-action="switch-lang" data-val="ja">日本語</button>
+        <button class="pill ${getActiveLang() === 'es' ? 'active' : ''}" data-action="switch-lang" data-val="es">Español</button>
+      </div>
+    </div>
+
+    <div class="drawer-section">
       <div class="drawer-section-title">学习偏好</div>
       <div class="setting-row">
         <span class="setting-label">学习范围</span>
         <div class="pill-group">
           <button class="pill ${(track || 'all') === 'all' ? 'active' : ''}" data-track="all">全部</button>
-          <button class="pill ${track === 'ielts' ? 'active' : ''}" data-track="ielts">雅思</button>
+          <button class="pill ${track === 'ielts' ? 'active' : ''}" data-track="ielts">${getActiveLang() === 'ja' ? 'JLPT' : getActiveLang() === 'es' ? 'DELE' : '雅思'}</button>
           <button class="pill ${track === 'daily' ? 'active' : ''}" data-track="daily">日常</button>
         </div>
       </div>
-      <div class="setting-row">
-        <span class="setting-label">发音口音</span>
-        <div class="pill-group">
-          <button class="pill ${accent === 'en-GB' ? 'active' : ''}" data-action="set-opt" data-key="accent" data-val="en-GB">英音</button>
-          <button class="pill ${accent === 'en-US' ? 'active' : ''}" data-action="set-opt" data-key="accent" data-val="en-US">美音</button>
+      ${getActiveLang() === 'en' ? `
+        <div class="setting-row">
+          <span class="setting-label">发音口音</span>
+          <div class="pill-group">
+            <button class="pill ${accent === 'en-GB' ? 'active' : ''}" data-action="set-opt" data-key="accent" data-val="en-GB">英音</button>
+            <button class="pill ${accent === 'en-US' ? 'active' : ''}" data-action="set-opt" data-key="accent" data-val="en-US">美音</button>
+          </div>
         </div>
-      </div>
+      ` : ''}
       <div class="setting-row">
         <span class="setting-label">朗读语速</span>
         <div class="pill-group">
@@ -1395,7 +1470,29 @@ document.addEventListener('click', async (e) => {
   const action = el.dataset.action;
 
   if (action === 'open-settings') openSettingsDrawer();
-  else if (action === 'set-opt') {
+  else if (action === 'switch-lang') {
+    const nextLang = el.dataset.val || 'en';
+    stopSpeaking();
+    store.updateSettings({ lang: nextLang, track: 'all' });
+    ui.vocabFilter = 'all';
+    ui.currentWordId = null;
+    ui.listenPool = [];
+    ui.listenResult = null;
+    ui.readingFilter = 'all';
+    ui.activeArticleId = null;
+    ui.wordbookSearch = '';
+    ui.rootSearch = '';
+    ui.slangSearch = '';
+    if (nextLang === 'ja') ui.freeSentence = '毎日少しずつ続けることが一番大切です。';
+    else if (nextLang === 'es') ui.freeSentence = 'La constancia es la clave para hablar con fluidez.';
+    else ui.freeSentence = 'Consistency beats intensity when learning a new language.';
+    const names = { en: 'English 英语', ja: '日本語 日语', es: 'Español 西班牙语' };
+    showToast(`已切换：${names[nextLang] || nextLang}`);
+    render();
+  } else if (action === 'ai-toggle-voice-mode') {
+    ui.aiVoiceMode = !ui.aiVoiceMode;
+    render();
+  } else if (action === 'set-opt') {
     const key = el.dataset.key;
     const raw = el.dataset.val;
     const val = key === 'rate' ? Number(raw) : raw;
@@ -1483,7 +1580,7 @@ document.addEventListener('click', async (e) => {
     ui.freeSentence = targetTxt;
     ui.freeListening = true; ui.freeRecResult = null; render();
     ui.activeRecognition = startRecognition({
-      accent: store.state.settings.accent,
+      accent: getActiveSpeechLang(),
       onResult: ({ transcript }) => {
         if (targetTxt) {
           const cmp = compareTextWords(targetTxt, transcript);
@@ -1657,7 +1754,7 @@ document.addEventListener('click', async (e) => {
     if (ui.aiVoiceListening && ui.activeRecognition) { ui.activeRecognition.stop(); ui.aiVoiceListening = false; render(); return; }
     ui.aiVoiceListening = true; render();
     ui.activeRecognition = startRecognition({
-      accent: store.state.settings.accent,
+      accent: getActiveSpeechLang(),
       onResult: ({ transcript }) => {
         ui.aiInputDraft = ui.aiInputDraft ? `${ui.aiInputDraft.trim()} ${transcript}` : transcript;
       },
@@ -1676,7 +1773,7 @@ document.addEventListener('click', async (e) => {
   }
   else if (action === 'wb-load-more') { ui.wordbookLimit += 60; renderWordbook(); }
   else if (action === 'save-slang-to-wb') {
-    const s = BUILTIN_SLANG.find((x) => x.id === el.dataset.id);
+    const s = getActiveSlang().find((x) => x.id === el.dataset.id);
     if (s) {
       store.addCustomWord({
         word: s.expr,
@@ -1755,10 +1852,12 @@ async function sendGeminiMessage(text) {
   ui.aiBusy = true;
   render();
   try {
-    const systemPrompt =
-      'You are LexiFlow AI, a warm, concise, native-level English tutor and conversation partner (similar to Gemini). ' +
-      'Adapt naturally to whatever the user asks: free English conversation, roleplay (interviewer, barista, IELTS examiner, etc.), writing polishing, grammar explanation, or reading practice. ' +
-      'When chatting in English, reply naturally first, then optionally add a brief, friendly Chinese tip (1-2 lines) only when helpful.';
+    const lang = getActiveLang();
+    const systemPrompt = lang === 'ja'
+      ? 'You are LexiFlow AI, a warm, native Japanese language tutor. Reply naturally in Japanese first, adapting to whatever role or topic the user requests, then optionally add a brief Chinese tip (1-2 lines) only when helpful.'
+      : lang === 'es'
+        ? 'You are LexiFlow AI, a warm, native Spanish language tutor. Reply naturally in Spanish first, adapting to whatever role or topic the user requests, then optionally add a brief Chinese tip (1-2 lines) only when helpful.'
+        : 'You are LexiFlow AI, a warm, concise, native-level English tutor and conversation partner. Adapt naturally to whatever the user asks: free English conversation, roleplay, writing polishing, grammar explanation, or reading practice. When chatting in English, reply naturally first, then optionally add a brief Chinese tip (1-2 lines) only when helpful.';
     const reply = await askAi({
       settings: store.state.settings,
       messages: [{ role: 'system', content: systemPrompt }, ...ui.aiMessages.slice(-12)],
@@ -1983,6 +2082,129 @@ if (window.Capacitor?.Plugins?.App?.addListener) {
     }
   });
 }
+
+// ===== WeChat-Style Hold-to-Talk & Long-Press Chat Input Controller =====
+let holdVoiceSession = null;
+let holdStartY = 0;
+let holdCancelled = false;
+let longPressTimer = null;
+let longPressStartPos = null;
+
+function ensureVoiceHud() {
+  let hud = document.getElementById('wechat-voice-hud');
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = 'wechat-voice-hud';
+    hud.className = 'wechat-voice-hud hidden';
+    hud.innerHTML = `
+      <div class="voice-waves">
+        <span class="voice-wave-bar"></span>
+        <span class="voice-wave-bar"></span>
+        <span class="voice-wave-bar"></span>
+        <span class="voice-wave-bar"></span>
+        <span class="voice-wave-bar"></span>
+      </div>
+      <div class="voice-hud-preview" id="voice-hud-preview">正在聆听...</div>
+      <div class="voice-hud-hint" id="voice-hud-hint">松开发送 · 上滑取消</div>
+    `;
+    document.body.appendChild(hud);
+  }
+  return hud;
+}
+
+function beginWechatHold(clientY) {
+  if (holdVoiceSession || ui.aiBusy) return;
+  stopSpeaking();
+  holdStartY = clientY;
+  holdCancelled = false;
+  const hud = ensureVoiceHud();
+  hud.classList.remove('hidden', 'cancelling');
+  const previewEl = document.getElementById('voice-hud-preview');
+  const hintEl = document.getElementById('voice-hud-hint');
+  if (previewEl) previewEl.textContent = '正在聆听...';
+  if (hintEl) hintEl.textContent = '松开发送 · 上滑取消';
+  const holdBtn = document.getElementById('wechat-hold-btn');
+  if (holdBtn) { holdBtn.classList.add('holding'); holdBtn.textContent = '松开 结束'; }
+
+  holdVoiceSession = startHoldRecognition({
+    accent: getActiveSpeechLang(),
+    onPartial: (text) => {
+      const el = document.getElementById('voice-hud-preview');
+      if (el && !holdCancelled) el.textContent = text;
+    },
+    onFinal: (text) => {
+      if (text && !holdCancelled) {
+        sendGeminiMessage(text);
+      } else if (!holdCancelled) {
+        showToast('未识别到语音，请靠近麦克风重试');
+      }
+    },
+    onError: (msg) => {
+      endWechatHold(true);
+      showToast(msg);
+    }
+  });
+}
+
+function endWechatHold(forceCancel = false) {
+  clearTimeout(longPressTimer);
+  longPressTimer = null;
+  longPressStartPos = null;
+  const hud = document.getElementById('wechat-voice-hud');
+  if (hud) hud.classList.add('hidden');
+  const holdBtn = document.getElementById('wechat-hold-btn');
+  if (holdBtn) { holdBtn.classList.remove('holding'); holdBtn.textContent = '按住 说话'; }
+  if (!holdVoiceSession) return;
+  const sess = holdVoiceSession;
+  holdVoiceSession = null;
+  if (forceCancel || holdCancelled) {
+    sess.cancel();
+  } else {
+    sess.finish();
+  }
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (ui.tab !== 'ai' || ui.aiBusy) return;
+  const holdBtn = e.target.closest('#wechat-hold-btn');
+  if (holdBtn) {
+    e.preventDefault();
+    beginWechatHold(e.clientY);
+    return;
+  }
+  const chatInput = e.target.closest('#ai-chat-input');
+  if (chatInput) {
+    longPressStartPos = { x: e.clientX, y: e.clientY };
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      chatInput.blur();
+      beginWechatHold(e.clientY);
+    }, 420);
+  }
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (longPressTimer && longPressStartPos) {
+    if (Math.hypot(e.clientX - longPressStartPos.x, e.clientY - longPressStartPos.y) > 16) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+  if (!holdVoiceSession) return;
+  const dy = holdStartY - e.clientY;
+  const shouldCancel = dy > 60;
+  if (shouldCancel !== holdCancelled) {
+    holdCancelled = shouldCancel;
+    const hud = document.getElementById('wechat-voice-hud');
+    const hintEl = document.getElementById('voice-hud-hint');
+    if (hud) hud.classList.toggle('cancelling', shouldCancel);
+    if (hintEl) hintEl.textContent = shouldCancel ? '松开手指，取消发送' : '松开发送 · 上滑取消';
+  }
+});
+
+document.addEventListener('pointerup', () => endWechatHold(false));
+document.addEventListener('pointercancel', () => endWechatHold(true));
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstallPrompt = e; });
 

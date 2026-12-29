@@ -303,6 +303,10 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Student: That sounds reasonable. How far is it from the university campus, and what deposit is required? Agent: It’s a twelve-minute cycle ride along the river path. We ask for a refundable deposit equivalent to one month’s rent, and I can book you a viewing this Thursday at 2:30 p.m.',
         zh: '学生：听起来挺合理。离大学校园多远？需要交多少押金？中介：沿河边自行车道骑车12分钟就到。押金为一个月房租（退租可退），我可以为您预约本周四下午两点半看房。'
+      },
+      {
+        en: 'Student: Thursday afternoon works perfectly for me. By the way, is there secure bicycle storage in the building, and what is the minimum contract length? Agent: Yes, there is a keycard-protected bike shed in the courtyard. Standard student leases run for twelve months, with an option to renew next summer.',
+        zh: '学生：周四下午对我来说很合适。顺便问一下，楼里有安全的自行车停放处吗？最短租期是多久？中介：有的，庭院里有刷卡门禁的自行车棚。标准学生租约是12个月，明年夏天可选择续租。'
       }
     ],
     quiz: [
@@ -483,6 +487,10 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Promising mitigation strategies now target the source rather than open-ocean cleanup. Several European countries have mandated built-in microfibre filtration units in new washing machines, while materials scientists are developing genuinely biodegradable marine polymers that break down safely in cold seawater.',
         zh: '颇具前景的缓解策略如今聚焦于源头治理而非远洋打捞。多个欧洲国家已强制要求新款洗衣机内置微纤维过滤装置，同时材料科学家也在研发能在冰冷海水中安全降解的真正可生物降解海洋聚合物。'
+      },
+      {
+        en: 'To conclude today’s seminar, remember that solving microplastic pollution requires action at three distinct scales: industrial redesign of textiles, municipal upgrades to wastewater treatment plants, and everyday consumer shifts toward durable natural fabrics.',
+        zh: '最后总结今天的研讨课，请记住治理微塑料污染需要在三个不同层面协同发力：纺织品的工业再设计、市政污水处理厂的升级改造，以及日常消费者向耐用天然织物的转变。'
       }
     ],
     quiz: [

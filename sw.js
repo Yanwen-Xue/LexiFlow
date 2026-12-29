@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lexiflow-v19';
+const CACHE_NAME = 'lexiflow-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const ASSETS = [
   './js/data-articles.js',
   './js/data-articles-extra.js',
   './js/data-articles-ielts.js',
+  './js/data-lang-packs.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'

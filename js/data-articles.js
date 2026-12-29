@@ -15,7 +15,9 @@ export const BUILTIN_ARTICLES = [
     paragraphs: [
       { en: 'Rapid urbanization has brought unprecedented economic growth, yet it has also placed enormous pressure on local ecosystems. Without careful planning, air quality can deteriorate rapidly and traffic congestion worsens.', zh: '快速的城市化带来了史无前例的经济增长，但也给当地生态系统带来了巨大压力。如果没有周密的规划，空气质量可能迅速恶化，交通拥堵也会加剧。' },
       { en: 'To mitigate these challenges, many municipalities now allocate funds toward sustainable public transit and urban green spaces. Expanding cycle lanes and planting shade trees are pragmatic ways to alleviate heat islands and make neighborhoods more livable.', zh: '为了缓解这些挑战，许多市政府现在将资金拨给可持续公共交通和城市绿地。扩建自行车道和种植遮荫树是缓解热岛效应、让社区更宜居的务实之举。' },
-      { en: 'Ultimately, a resilient city does more than survive climate shocks; it fosters a sense of belonging and reduces the disparity between wealthier districts and underserved communities.', zh: '归根结底，一座有韧性的城市不仅能经受住气候冲击，更能培养归属感，并缩小富裕城区与欠发达社区之间的差距。' }
+      { en: 'Ultimately, a resilient city does more than survive climate shocks; it fosters a sense of belonging and reduces the disparity between wealthier districts and underserved communities.', zh: '归根结底，一座有韧性的城市不仅能经受住气候冲击，更能培养归属感，并缩小富裕城区与欠发达社区之间的差距。' },
+      { en: 'Copenhagen and Melbourne offer persuasive blueprints: by redesigning stormwater plazas that double as skateparks during dry weeks and retention basins during cloudbursts, planners turn flood protection into everyday civic joy.', zh: '哥本哈根与墨尔本提供了令人信服的蓝图：通过设计兼具“晴天滑板广场、暴雨蓄水池”双重功能的雨水广场，规划师将防洪工程转化为日常城市乐趣。' },
+      { en: 'Crucially, citizen participation determines whether these policies endure. When residents help decide where pocket parks and shaded bus stops go, green infrastructure is cared for rather than resented as a top-down mandate.', zh: '关键在于市民参与决定了这些政策能否长久。当居民共同决定口袋公园和遮荫公交站的选址时，绿色基建会得到悉心爱护，而非被视为自上而下的生硬指令。' }
     ],
     quiz: [
       { q: 'According to the passage, what is one pragmatic way to alleviate urban heat islands?', options: ['Building wider highways for private cars', 'Planting shade trees and expanding urban green spaces', 'Moving all offices out of the city center'], answer: 1, explanation: '第二段明确提到 “Expanding cycle lanes and planting shade trees are pragmatic ways to alleviate heat islands”。' },
@@ -34,7 +36,9 @@ export const BUILTIN_ARTICLES = [
     paragraphs: [
       { en: 'There is a broad consensus among cognitive scientists that cramming before an exam rarely produces lasting knowledge. Empirical studies show that the brain strengthens neural pathways when it retrieves information just before forgetting it.', zh: '认知科学家普遍达成共识：考前突击很少能形成持久的知识。实证研究表明，当大脑在即将遗忘某条信息前主动回忆它时，神经通路会得到显著强化。' },
       { en: 'This compelling finding has acted as a catalyst for modern language apps. By spacing reviews over increasing intervals, autonomous learners can retain hundreds of words with far less cognitive load.', zh: '这一令人信服的发现成为了现代语言学习软件的催化剂。通过按递增的时间间隔安排复习，自主学习者可以用低得多的认知负荷长久记住数百个单词。' },
-      { en: 'Although some trial and error is inevitable at first, combining spaced flashcards with authentic reading can have a profound impact on both fluency and confidence.', zh: '尽管一开始难免会有一些试错，但将间隔闪卡与地道阅读相结合，能够对语言流利度和自信心产生深远的影响。' }
+      { en: 'Although some trial and error is inevitable at first, combining spaced flashcards with authentic reading can have a profound impact on both fluency and confidence.', zh: '尽管一开始难免会有一些试错，但将间隔闪卡与地道阅读相结合，能够对语言流利度和自信心产生深远的影响。' },
+      { en: 'Equally important is the "testing effect": actively forcing yourself to recall a word’s meaning or spell it from memory produces far stronger retention than passively highlighting pages in a textbook.', zh: '同样重要的是“提取测试效应”：主动逼迫自己回忆词义或凭记忆拼写单词，比在课本上被动划重点能产生牢固得多的记忆。' },
+      { en: 'Over several months, words encountered across news articles, podcasts, and real conversations knit together into an intuitive mental lexicon—freeing attention from vocabulary lookup so you can focus on nuance and argument.', zh: '几个月后，在新闻外刊、播客和真实对话中反复遇见的词汇会编织成直觉化的心理词典——让你摆脱查词负担，专注品味语境细节与逻辑表达。' }
     ],
     quiz: [
       { q: 'When does the brain most effectively strengthen neural pathways according to empirical studies?', options: ['When rereading notes ten times in one night', 'When retrieving information right before forgetting it', 'When listening passively while asleep'], answer: 1, explanation: '第一段指出，当大脑在快要遗忘前主动提取回忆时，神经通路强化最明显。' }
@@ -52,7 +56,9 @@ export const BUILTIN_ARTICLES = [
     paragraphs: [
       { en: 'Digital devices have become ubiquitous in nearly every sphere of daily life, from remote offices to neighborhood cafés. While instant connectivity offers obvious incentives for productivity, constant notifications can distract attention and leave people feeling overwhelmed.', zh: '从远程办公室到街区咖啡馆，数字设备在日常生活的几乎每个领域都已无处不在。虽然即时连接为提升效率提供了明显动力，但源源不断的通知会分散注意力，让人感到不堪重负。' },
       { en: 'Researchers who scrutinize screen habits note that ambiguous boundaries between work and rest make it harder to unwind in the evening. As a result, mental fatigue tends to fluctuate alongside notification volume.', zh: '仔细研究屏幕使用习惯的研究人员指出，工作与休息之间模棱两可的界限会让人在晚上更难放松。因此，精神疲劳往往会随着通知数量的增减而波动。' },
-      { en: 'Setting a coherent digital routine—such as keeping phones out of the bedroom—is a simple, viable step toward deeper focus and better sleep.', zh: '建立一套连贯的数字作息——比如不把手机带进卧室——是迈向更深度专注和更优质睡眠的简单且切实可行的一步。' }
+      { en: 'Setting a coherent digital routine—such as keeping phones out of the bedroom—is a simple, viable step toward deeper focus and better sleep.', zh: '建立一套连贯的数字作息——比如不把手机带进卧室——是迈向更深度专注和更优质睡眠的简单且切实可行的一步。' },
+      { en: 'Behavioral economists point out that willpower alone rarely defeats interfaces engineered to capture attention. Changing the physical environment—disabling non-human alerts, switching the screen to grayscale after nine, or leaving the phone in another room—works far more reliably.', zh: '行为经济学家指出，单靠意志力很难战胜精心设计来抢夺注意力的界面。改变物理环境——关闭非真人通知、晚上九点后开启屏幕灰度模式或把手机留在另一间房——要可靠得多。' },
+      { en: 'When people reclaim even one uninterrupted hour each evening for reading, walking, or face-to-face conversation, they frequently report lower anxiety and noticeably sharper concentration the following morning.', zh: '当人们每晚哪怕只夺回一小时不受打扰的时间用来阅读、散步或面对面交流，他们往往会感到焦虑减轻，次日清晨的专注力也明显更敏锐。' }
     ],
     quiz: [
       { q: 'What makes it harder for people to unwind in the evening?', options: ['Working in a café during the day', 'Ambiguous boundaries between work and rest', 'Lack of internet speed at home'], answer: 1, explanation: '第二段提到工作与休息之间模糊的边界使人晚上更难放松。' }

@@ -1,5 +1,6 @@
 import { BUILTIN_VOCAB } from './data-vocab.js';
 import { EXTRA_VOCAB } from './data-vocab-extra.js';
+import { LANG_PACKS } from './data-lang-packs.js';
 
 const ALL_BUILTIN_VOCAB = [...BUILTIN_VOCAB, ...EXTRA_VOCAB];
 const STORAGE_KEY = 'lexiflow_state_v1';
@@ -133,7 +134,14 @@ class Store {
 
   getAllVocab() {
     if (!this._allCache) {
-      this._allCache = [...this.state.customVocab, ...ALL_BUILTIN_VOCAB, ...this.extendedVocab];
+      const lang = this.state.settings.lang || 'en';
+      if (lang !== 'en' && LANG_PACKS[lang]) {
+        const customForLang = this.state.customVocab.filter((w) => w.lang === lang);
+        this._allCache = [...customForLang, ...LANG_PACKS[lang].vocab];
+      } else {
+        const customForEn = this.state.customVocab.filter((w) => !w.lang || w.lang === 'en');
+        this._allCache = [...customForEn, ...ALL_BUILTIN_VOCAB, ...this.extendedVocab];
+      }
     }
     return this._allCache;
   }
@@ -155,7 +163,10 @@ class Store {
   }
 
   findWordByText(rawWord) {
-    const clean = rawWord.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+    const lang = this.state.settings.lang || 'en';
+    const clean = lang === 'en'
+      ? rawWord.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '')
+      : rawWord.trim().toLowerCase().replace(/^[.,!?¡¿"“”'‘’()（）「」、。]+|[.,!?¡¿"“”'‘’()（）「」、。]+$/g, '');
     if (!clean) return null;
     const map = this._getWordMap();
     if (map.has(clean)) return map.get(clean);
@@ -347,6 +358,7 @@ class Store {
       synonyms: Array.isArray(wordObj.synonyms) ? wordObj.synonyms : [],
       exampleEn: (wordObj.exampleEn || '').trim(),
       exampleZh: (wordObj.exampleZh || '').trim(),
+      lang: wordObj.lang || this.state.settings.lang || 'en',
       category: wordObj.category || 'ielts',
       level: wordObj.level || '自定义'
     };

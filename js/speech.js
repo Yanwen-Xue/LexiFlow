@@ -160,15 +160,14 @@ function sanitizeForTTS(chunk) {
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[—–]/g, ', ')
-    .replace(/[^\w\s'.,?!-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function splitIntoNaturalChunks(text, maxLen = 165) {
+function splitIntoNaturalChunks(text, maxLen = 155) {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (clean.length <= maxLen) return [clean];
-  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+  const sentences = clean.match(/[^.!?。！？]+[.!?。！？]+|[^.!?。！？]+$/g) || [clean];
   const chunks = [];
   for (const s of sentences) {
     const trimmed = s.trim();
@@ -176,7 +175,7 @@ function splitIntoNaturalChunks(text, maxLen = 165) {
     if (trimmed.length <= maxLen) {
       chunks.push(trimmed);
     } else {
-      const sub = trimmed.split(/(?<=[,;—:])\s+/);
+      const sub = trimmed.split(/(?<=[,;—:、，；])\s*/);
       let buf = '';
       for (const part of sub) {
         if ((buf + ' ' + part).trim().length <= maxLen) {
@@ -263,11 +262,25 @@ async function playOnlineChunk(chunk, { accent = 'en-GB', rate = 1.0, sessionId 
     return playAudioSrc(audioDataCache.get(cacheKey), { rate, sessionId });
   }
 
-  const type = accent === 'en-GB' ? 1 : 2;
-  const urls = [
-    `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(sanitized)}&type=${type}`,
-    `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(accent)}&q=${encodeURIComponent(sanitized)}`
-  ];
+  const langLower = String(accent || 'en-GB').toLowerCase();
+  let urls = [];
+  if (langLower.startsWith('ja')) {
+    urls = [
+      `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(sanitized)}&le=jap`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ja&q=${encodeURIComponent(sanitized)}`
+    ];
+  } else if (langLower.startsWith('es')) {
+    urls = [
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=es&q=${encodeURIComponent(sanitized)}`,
+      `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(sanitized)}&le=es`
+    ];
+  } else {
+    const type = accent === 'en-GB' ? 1 : 2;
+    urls = [
+      `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(sanitized)}&type=${type}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(accent)}&q=${encodeURIComponent(sanitized)}`
+    ];
+  }
 
   const capHttp = getNativeHttp();
   for (const url of urls) {
@@ -408,4 +421,155 @@ export function startRecognition({ accent = 'en-GB', onResult, onError, onEnd })
   };
   recognition.start();
   return recognition;
+}
+
+// WeChat-style Press-and-Hold Speech Recognition (Android Native partialResults + Web Speech continuous)
+export function startHoldRecognition({ accent = 'en-GB', onPartial, onFinal, onError }) {
+  let latestText = '';
+  let cancelled = false;
+  let finished = false;
+  let listenerHandle = null;
+
+  const nativeRec = getNativeSpeechRec();
+  if (nativeRec) {
+    const cleanup = async () => {
+      if (listenerHandle && typeof listenerHandle.remove === 'function') {
+        try { await listenerHandle.remove(); } catch {}
+        listenerHandle = null;
+      }
+    };
+
+    const controller = {
+      finish: async () => {
+        if (finished || cancelled) return;
+        finished = true;
+        try { await nativeRec.stop(); } catch {}
+        setTimeout(async () => {
+          await cleanup();
+          if (!cancelled && onFinal) onFinal(latestText.trim());
+        }, 280);
+      },
+      cancel: async () => {
+        if (cancelled) return;
+        cancelled = true;
+        try { await nativeRec.stop(); } catch {}
+        await cleanup();
+      }
+    };
+
+    (async () => {
+      try {
+        const avail = await nativeRec.available();
+        if (!avail?.available) {
+          if (onError) onError('当前设备未启用系统语音识别服务');
+          return;
+        }
+        const perm = await nativeRec.checkPermissions();
+        if (perm?.speechRecognition !== 'granted') {
+          const req = await nativeRec.requestPermissions();
+          if (req?.speechRecognition !== 'granted') {
+            if (onError) onError('请允许麦克风权限后再按住说话');
+            return;
+          }
+        }
+        if (cancelled || finished) return;
+        if (typeof nativeRec.addListener === 'function') {
+          listenerHandle = await nativeRec.addListener('partialResults', (data) => {
+            const text = (data?.matches && data.matches[0]) || '';
+            if (text && !cancelled) {
+              latestText = text;
+              if (onPartial) onPartial(text);
+            }
+          });
+        }
+        try {
+          const res = await nativeRec.start({
+            language: accent || 'en-US',
+            maxResults: 1,
+            partialResults: true,
+            popup: false
+          });
+          const matched = (res?.matches && res.matches[0]) || '';
+          if (matched) latestText = matched;
+        } catch {
+          // Fallback to popup mode on ROMs that require system voice sheet
+          if (cancelled) return;
+          const res = await nativeRec.start({
+            language: accent || 'en-US',
+            maxResults: 1,
+            prompt: '请说话...',
+            partialResults: false,
+            popup: true
+          });
+          const matched = (res?.matches && res.matches[0]) || '';
+          if (matched && !cancelled) {
+            latestText = matched;
+            finished = true;
+            await cleanup();
+            if (onFinal) onFinal(latestText.trim());
+          }
+        }
+      } catch (err) {
+        if (!cancelled && !finished && onError) {
+          onError(err?.message || '语音识别未能启动，请检查麦克风权限');
+        }
+      }
+    })();
+
+    return controller;
+  }
+
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) {
+    if (onError) onError('当前浏览器暂不支持语音识别，建议使用安卓 APK 或 Chrome / Edge');
+    return { finish: () => {}, cancel: () => {} };
+  }
+
+  const recognition = new Rec();
+  recognition.lang = accent;
+  recognition.interimResults = true;
+  recognition.continuous = true;
+  let finalChunks = '';
+
+  recognition.onresult = (event) => {
+    if (cancelled) return;
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0]?.transcript || '';
+      if (event.results[i].isFinal) finalChunks += t + ' ';
+      else interim += t;
+    }
+    latestText = (finalChunks + interim).trim();
+    if (latestText && onPartial) onPartial(latestText);
+  };
+  recognition.onerror = (event) => {
+    if (!cancelled && event.error !== 'no-speech' && event.error !== 'aborted' && onError) {
+      onError(event.error === 'not-allowed' ? '请允许麦克风权限' : `识别出错：${event.error}`);
+    }
+  };
+  let finalSent = false;
+  const emitFinal = () => {
+    if (finalSent || cancelled) return;
+    finalSent = true;
+    if (onFinal) onFinal(latestText.trim());
+  };
+
+  recognition.onend = () => {
+    if (!cancelled && finished) emitFinal();
+  };
+
+  try { recognition.start(); } catch {}
+
+  return {
+    finish: () => {
+      if (finished || cancelled) return;
+      finished = true;
+      try { recognition.stop(); } catch {}
+      setTimeout(emitFinal, 420);
+    },
+    cancel: () => {
+      cancelled = true;
+      try { recognition.abort(); } catch {}
+    }
+  };
 }
