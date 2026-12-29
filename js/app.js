@@ -1,12 +1,13 @@
 import { BUILTIN_ARTICLES as BASE_ARTICLES } from './data-articles.js';
 import { EXTRA_ARTICLES } from './data-articles-extra.js';
+import { IELTS_EXAM_ARTICLES } from './data-articles-ielts.js';
 import { WORD_ROOTS } from './data-roots.js';
 import { BUILTIN_SLANG } from './data-slang.js';
 import { store, getTodayKey } from './store.js';
 import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
 import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS, getProviderKey } from './ai.js';
 
-const BUILTIN_ARTICLES = [...BASE_ARTICLES, ...EXTRA_ARTICLES];
+const BUILTIN_ARTICLES = [...IELTS_EXAM_ARTICLES, ...BASE_ARTICLES, ...EXTRA_ARTICLES];
 
 const ui = {
   tab: 'vocab',
@@ -19,6 +20,7 @@ const ui = {
   quizAnswered: null,
   quizOptions: [],
   spellingFeedback: null,
+  spellingShowHint: false,
   rootSearch: '',
   rootKind: 'all',
   slangSearch: '',
@@ -186,6 +188,12 @@ function setGlobalTrack(track) {
 function setTab(tab) {
   stopSpeaking();
   ui.isPlayingArticle = false;
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
+  document.body.classList.remove('keyboard-open');
+  if (ui.drawerOpen) closeSettingsDrawer();
+  if (!modalBackdrop.classList.contains('hidden')) closeModal();
   if (ui.activeRecognition) {
     try { ui.activeRecognition.stop(); } catch {}
     ui.activeRecognition = null;
@@ -213,6 +221,7 @@ function setTab(tab) {
     if (!ui.aiStatus.checked) refreshQwenStatus(false);
   }
   render();
+  if (tab !== 'ai') window.scrollTo(0, 0);
 }
 
 function speakExampleAudio(folder, id, text, rateOverride = null) {
@@ -323,6 +332,7 @@ function advanceVocabWord(excludeId = null) {
   ui.lastRatedQuality = null;
   ui.quizAnswered = null;
   ui.spellingFeedback = null;
+  ui.spellingShowHint = false;
   prepareQuizOptions(next);
   if (store.state.settings.autoSpeak) speak(next.word);
 }
@@ -437,15 +447,14 @@ function renderVocab() {
     if (!ui.quizOptions.length) prepareQuizOptions(word);
     bodyHtml = `
       <div class="card">
-        <div class="word-header">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:14px;">
           <div>
-            <span class="badge">${escapeHtml(word.level || word.category)} ${escapeHtml(word.pos)}</span>
-            <h2 class="word-main">${escapeHtml(word.word)}</h2>
-            <div class="phonetic-row">
-              <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(word.word)}">🔊 听发音 ${escapeHtml(ukPhon)}</button>
+            <h2 class="word-main" style="font-size:32px;" data-action="speak-word" data-text="${escapeHtml(word.word)}">${escapeHtml(word.word)}</h2>
+            <div class="zen-phonetic" style="justify-content:flex-start;margin-top:8px;">
+              <button class="phon-btn" data-action="speak-word" data-text="${escapeHtml(word.word)}">${accentTag} ${escapeHtml(activePhon || '发音')}</button>
             </div>
           </div>
-          <button class="btn btn-sm ${isSaved ? 'btn-primary' : ''}" data-action="toggle-wordbook" data-id="${word.id}">${isSaved ? '★ 已收藏' : '☆ 收藏'}</button>
+          <button class="icon-btn" data-action="toggle-wordbook" data-id="${word.id}" style="font-size:18px;color:${isSaved ? 'var(--text)' : 'var(--text-muted)'};">${isSaved ? '★' : '☆'}</button>
         </div>
         <div class="quiz-options">
           ${ui.quizOptions.map((opt) => {
@@ -457,26 +466,32 @@ function renderVocab() {
             return `<button class="${cls}" data-action="quiz-choose" data-id="${opt.id}" ${ui.quizAnswered ? 'disabled' : ''}>${escapeHtml(opt.meaningZh)}</button>`;
           }).join('')}
         </div>
-        ${ui.quizAnswered ? `<div class="root-box" style="margin-top:12px;"><div class="detail-label">🌱 词根解析</div><div>${escapeHtml(word.root)}</div></div><div style="margin-top:12px;display:flex;justify-content:flex-end;"><button class="btn btn-primary" data-action="vocab-next">下一题 →</button></div>` : ''}
+        ${ui.quizAnswered ? `
+          ${word.root ? `<div class="root-box" style="margin-top:12px;"><div class="detail-label">词根解析</div><div>${escapeHtml(word.root)}</div></div>` : ''}
+          <div style="margin-top:14px;"><button class="btn btn-primary btn-block" data-action="vocab-next">下一题</button></div>
+        ` : ''}
       </div>
     `;
   } else {
     bodyHtml = `
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-          <span class="badge">${escapeHtml(word.level || word.category)} ${escapeHtml(word.pos)}</span>
-          <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(word.word)}">🔊 听发音</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+          <span style="font-size:12.5px;color:var(--text-muted);">根据释义拼写单词</span>
+          <button class="phon-btn" data-action="speak-word" data-text="${escapeHtml(word.word)}">听发音</button>
         </div>
-        ${formatMeaningHtml(word.meaningZh, word.pos)}
-        <div class="root-box" style="margin-bottom:12px;"><div class="detail-label">🌱 词根提示</div><div style="font-size:13px;">${escapeHtml(word.root)}</div></div>
+        <div style="margin-bottom:14px;">${formatMeaningHtml(word.meaningZh, word.pos)}</div>
+        ${word.root ? (ui.spellingShowHint
+          ? `<div class="root-box" style="margin:0 0 14px;"><div class="detail-label">词根提示</div><div style="font-size:13.5px;">${escapeHtml(word.root)}</div></div>`
+          : `<div style="margin-bottom:14px;"><button class="text-action" style="color:var(--text-secondary);text-decoration:underline;" data-action="spelling-show-hint">想不起来？查看词根提示</button></div>`
+        ) : ''}
         <form id="spelling-form" style="display:flex;gap:8px;flex-wrap:wrap;">
           <input class="text-input" id="spelling-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入英文拼写（首字母：${escapeHtml(word.word[0])}...）" style="flex:1;min-width:180px;" />
           <button class="btn btn-primary" type="submit">核对</button>
         </form>
         ${ui.spellingFeedback ? `
-          <div class="detail-section" style="margin-top:12px;border-color:${ui.spellingFeedback.ok ? 'var(--success)' : 'var(--danger)'};">
-            <div style="font-weight:700;color:${ui.spellingFeedback.ok ? 'var(--success)' : 'var(--danger)'};">${ui.spellingFeedback.ok ? '✅ 拼写完全正确！' : `❌ 正确拼写：${escapeHtml(word.word)}（已入错题）`}</div>
-            <div style="margin-top:10px;"><button class="btn btn-primary btn-sm" data-action="vocab-next">下一个 →</button></div>
+          <div class="detail-section" style="margin-top:14px;">
+            <div style="font-weight:700;color:${ui.spellingFeedback.ok ? 'var(--success)' : 'var(--danger)'};">${ui.spellingFeedback.ok ? '拼写正确' : `正确拼写：${escapeHtml(word.word)}`}</div>
+            <div style="margin-top:10px;"><button class="btn btn-primary btn-sm" data-action="vocab-next">下一个</button></div>
           </div>
         ` : ''}
       </div>
@@ -804,9 +819,10 @@ function renderReading() {
 
   const filtered = BUILTIN_ARTICLES.filter((a) => ui.readingFilter === 'all' || a.category === ui.readingFilter);
   contentEl.innerHTML = `
-    <div class="scroll-bar">
-      <div class="pill-group">${[['all', `全部 (${BUILTIN_ARTICLES.length})`], ['ielts', '雅思'], ['daily', '日常']].map(([val, label]) => `<button class="pill ${ui.readingFilter === val ? 'active' : ''}" data-action="reading-filter" data-val="${val}">${label}</button>`).join('')}</div>
-      <span style="font-size:12.5px;color:var(--text-muted);white-space:nowrap;">已读 ${store.state.readArticles.length}/${BUILTIN_ARTICLES.length}</span>
+    <div style="margin-bottom:14px;">
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+        ${[['all', `全部 (${BUILTIN_ARTICLES.length})`], ['ielts', '雅思真题与听力'], ['daily', '日常短文']].map(([val, label]) => `<button class="pill ${ui.readingFilter === val ? 'active' : ''}" data-action="reading-filter" data-val="${val}">${label}</button>`).join('')}
+      </div>
     </div>
     <div class="article-grid">
       ${filtered.map((art) => {
@@ -1141,13 +1157,18 @@ function openQwenSetupGuide() {
 }
 
 function render() {
-  syncHeaderAndTheme();
-  if (ui.tab === 'vocab') renderVocab();
-  else if (ui.tab === 'listening') renderListening();
-  else if (ui.tab === 'reading') renderReading();
-  else if (ui.tab === 'ai') renderAiTutor();
-  else if (ui.tab === 'wordbook') renderWordbook();
-  if (ui.drawerOpen) renderSettingsDrawer();
+  try {
+    syncHeaderAndTheme();
+    if (ui.tab === 'vocab') renderVocab();
+    else if (ui.tab === 'listening') renderListening();
+    else if (ui.tab === 'reading') renderReading();
+    else if (ui.tab === 'ai') renderAiTutor();
+    else if (ui.tab === 'wordbook') renderWordbook();
+    if (ui.drawerOpen) renderSettingsDrawer();
+  } catch (err) {
+    console.error('Render error:', err);
+    contentEl.innerHTML = `<div class="card"><p style="margin:0;color:var(--text-secondary);">页面刷新遇到小问题，请切换标签重试。</p></div>`;
+  }
 }
 
 document.addEventListener('click', async (e) => {
@@ -1229,7 +1250,8 @@ document.addEventListener('click', async (e) => {
   else if (action === 'qwen-word') openQwenWordDeepDive(el.dataset.word);
   else if (action === 'lookup-slang') openSlangLookupModal(el.dataset.id);
   else if (action === 'vocab-filter') { ui.vocabFilter = el.dataset.val; ui.currentWordId = null; render(); }
-  else if (action === 'vocab-mode') { ui.vocabMode = el.dataset.val; ui.cardFlipped = false; ui.lastRatedQuality = null; ui.quizAnswered = null; ui.spellingFeedback = null; render(); }
+  else if (action === 'vocab-mode') { ui.vocabMode = el.dataset.val; ui.cardFlipped = false; ui.lastRatedQuality = null; ui.quizAnswered = null; ui.spellingFeedback = null; ui.spellingShowHint = false; render(); }
+  else if (action === 'spelling-show-hint') { ui.spellingShowHint = true; render(); }
   else if (action === 'flip-card') { ui.cardFlipped = true; render(); }
   else if (action === 'mm-rate' || action === 'mm-commit') {
     const q = Number(el.dataset.q);
