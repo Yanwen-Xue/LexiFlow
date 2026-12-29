@@ -6,7 +6,7 @@ import { BUILTIN_SLANG } from './data-slang.js';
 import { store, getTodayKey } from './store.js';
 import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
 import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS, getProviderKey } from './ai.js';
-import { getCachedOnlineArticles, isOnlineCacheStale, fetchOnlineArticles } from './online-reader.js';
+import { getCachedOnlineArticles, isOnlineCacheStale, fetchOnlineArticles, lookupWordOnline } from './online-reader.js';
 
 const BUILTIN_ARTICLES = [...IELTS_EXAM_ARTICLES, ...BASE_ARTICLES, ...EXTRA_ARTICLES];
 
@@ -43,6 +43,7 @@ const ui = {
   activeArticleId: null,
   showZhInReader: true,
   isPlayingArticle: false,
+  speakingParaIdx: -1,
   articleQuizAnswers: {},
   onlineArticles: getCachedOnlineArticles().articles,
   onlineLoading: false,
@@ -193,6 +194,7 @@ function setGlobalTrack(track) {
 function setTab(tab) {
   stopSpeaking();
   ui.isPlayingArticle = false;
+  ui.speakingParaIdx = -1;
   if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
@@ -292,19 +294,20 @@ function getActiveModelLabel() {
   return `${p.name.replace(/^[^\s]+\s*/, '')} (${s.cloudModel || p.defaultModel})`;
 }
 
-async function openQwenWordDeepDive(wordObj) {
+async function openQwenWordDeepDive(wordObj, contextText = '') {
   const wordText = typeof wordObj === 'string' ? wordObj : wordObj.word;
   const modelLabel = getActiveModelLabel();
   openModal(
-    `🤖 AI 深度精讲：${wordText}`,
-    `<div style="padding:20px 0;text-align:center;color:var(--text-muted);">正在调用 <b>${escapeHtml(modelLabel)}</b> 生成词根拆解、雅思写作句与日常口语例句...</div>`
+    `AI 精讲：${wordText}`,
+    `<div style="padding:20px 0;text-align:center;color:var(--text-muted);">正在调用 <b>${escapeHtml(modelLabel)}</b> 生成解析...</div>`
   );
   try {
+    const ctxPrompt = contextText ? `\n该词出现在以下原句语境中，请重点解释它在这句话里的含义：\n"${contextText.slice(0, 360)}"\n` : '';
     const reply = await askAi({
       settings: store.state.settings,
       messages: [
         { role: 'system', content: '你是一位精通雅思与地道日常口语的英语词汇老师。请用清晰简洁的中文+英文结构回答，不要废话。' },
-        { role: 'user', content: `请深度精讲英文单词 "${wordText}"：\n1. 核心词根词缀与记忆联想\n2. 雅思高频替换词与避坑提醒\n3. 1个雅思写作高分例句（附中文）\n4. 1个日常交流地道口语句子（附中文）` }
+        { role: 'user', content: `请深度精讲英文单词 "${wordText}"：${ctxPrompt}\n1. 核心词义与词根词缀联想\n2. 雅思高频替换词与搭配\n3. 1个自然英文例句（附中文）` }
       ],
       temperature: 0.6
     });
@@ -387,6 +390,7 @@ function renderVocab() {
       <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
         ${[['flashcard', '背词'], ['choice', '选义'], ['spelling', '拼写']].map(([val, label]) => `<button class="pill ${ui.vocabMode === val ? 'active' : ''}" data-action="vocab-mode" data-val="${val}">${label}</button>`).join('')}
       </div>
+      ${ui.vocabFilter === 'wordbook' ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12.5px;color:var(--text-muted);"><span>正在复习生词本</span><button class="text-action" style="color:var(--text);font-weight:600;" data-action="vocab-filter" data-val="${store.state.settings.track || 'all'}">返回全部词库</button></div>` : ''}
     </div>
   `;
 
@@ -811,13 +815,14 @@ function renderReading() {
         ${art.paragraphs.map((p, idx) => {
           const tKey = `${art.id}-${idx}`;
           const zhText = p.zh || ui.onlineTranslations[tKey] || '';
+          const isSpeaking = ui.speakingParaIdx === idx;
           return `
-            <div class="reader-paragraph">
+            <div class="reader-paragraph ${isSpeaking ? 'speaking' : ''}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <span style="font-size:12px;color:var(--text-muted);">段落 ${idx + 1}</span>
+                <span style="font-size:12px;color:var(--text-muted);">段落 ${idx + 1}${isSpeaking ? ' · 正在朗读' : ''}</span>
                 <div style="display:flex;gap:10px;align-items:center;">
                   ${!zhText ? `<button class="text-action" data-action="translate-para" data-key="${tKey}" data-text="${escapeHtml(p.en)}">AI 翻译</button>` : ''}
-                  <button class="text-action" data-action="speak-word" data-text="${escapeHtml(p.en)}">朗读本段</button>
+                  <button class="text-action" data-action="speak-para" data-idx="${idx}" data-text="${escapeHtml(p.en)}">${isSpeaking ? '停止' : '朗读本段'}</button>
                 </div>
               </div>
               <p class="reader-en">${tokenizeParagraph(p.en)}</p>
@@ -971,7 +976,7 @@ function renderAiTutor() {
   }
 }
 
-function openWordLookupModal(rawWord) {
+async function openWordLookupModal(rawWord, contextText = '') {
   const found = store.findWordByText(rawWord);
   speak(found ? found.word : rawWord);
 
@@ -979,24 +984,41 @@ function openWordLookupModal(rawWord) {
     const saved = store.isInWordbook(found.id);
     openModal(`${found.word} (${found.pos})`, `
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
-        <span style="color:var(--text-muted);">${escapeHtml(found.phoneticUK || '')} / ${escapeHtml(found.phoneticUS || '')}</span>
-        <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(found.word)}">🔊 朗读</button>
-        <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(found.word)}">🤖 Qwen 精讲</button>
-        <button class="btn btn-sm ${saved ? 'btn-primary' : ''}" data-action="toggle-wordbook-modal" data-id="${found.id}">${saved ? '★ 已在生词本' : '☆ 加入生词本'}</button>
+        <span style="color:var(--text-muted);">${escapeHtml(found.phoneticUK || '')}</span>
+        <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(found.word)}">朗读</button>
+        <button class="btn btn-sm" data-action="qwen-word" data-word="${escapeHtml(found.word)}" data-context="${escapeHtml(contextText)}">AI 精讲</button>
+        <button class="btn btn-sm ${saved ? 'btn-primary' : ''}" data-action="toggle-wordbook-modal" data-id="${found.id}">${saved ? '已在生词本' : '加入生词本'}</button>
       </div>
       <div class="detail-section"><div class="detail-label">词义详解</div>${formatMeaningHtml(found.meaningZh, found.pos)}${found.meaningEn ? `<div style="font-size:13px;color:var(--text-muted);margin-top:5px;">${escapeHtml(found.meaningEn)}</div>` : ''}</div>
-      <div class="root-box"><div class="detail-label">🌱 词根词缀</div><div style="font-size:14px;">${escapeHtml(found.root)}</div></div>
+      ${found.root ? `<div class="root-box"><div class="detail-label">词根词缀</div><div style="font-size:14px;">${escapeHtml(found.root)}</div></div>` : ''}
       ${found.exampleEn ? `<div class="detail-section"><div class="detail-label">例句</div><div style="font-size:14px;">${escapeHtml(found.exampleEn)}</div><div style="font-size:13px;color:var(--text-muted);margin-top:4px;">${escapeHtml(found.exampleZh || '')}</div></div>` : ''}
     `);
   } else {
     openModal(`查词：${rawWord}`, `
-      <p style="margin-top:0;color:var(--text-muted);font-size:14px;">该词暂未收录在离线核心词库中，已为你朗读发音。你可以用本地 Qwen 深度精讲，或直接保存到个人生词本：</p>
       <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
-        <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(rawWord)}">🔊 再听发音</button>
-        <button class="btn btn-sm btn-primary" data-action="qwen-word" data-word="${escapeHtml(rawWord)}">🤖 让 Qwen 精讲此词</button>
+        <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(rawWord)}">再听发音</button>
+        <button class="btn btn-sm btn-primary" data-action="qwen-word" data-word="${escapeHtml(rawWord)}" data-context="${escapeHtml(contextText)}">AI 语境精讲</button>
       </div>
+      <div id="online-dict-box" class="detail-section" style="margin-bottom:12px;font-size:13.5px;color:var(--text-muted);">正在联网查询英文词典释义...</div>
       ${renderAddWordFormHtml(rawWord)}
     `);
+    const dict = await lookupWordOnline(rawWord);
+    const box = document.getElementById('online-dict-box');
+    if (!box) return;
+    if (dict && dict.meanings.length) {
+      box.innerHTML = `
+        <div class="detail-label">在线词典 ${escapeHtml(dict.phonetic || '')}</div>
+        ${dict.meanings.map((m) => `<div style="margin-top:6px;"><b style="color:var(--text);">${escapeHtml(m.pos)}</b> ${escapeHtml(m.def)}${m.example ? `<div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">"${escapeHtml(m.example)}"</div>` : ''}</div>`).join('')}
+      `;
+      const meaningInput = document.querySelector('#add-word-form input[name="meaningZh"]');
+      const posInput = document.querySelector('#add-word-form input[name="pos"]');
+      const exInput = document.querySelector('#add-word-form input[name="exampleEn"]');
+      if (meaningInput && !meaningInput.value) meaningInput.value = dict.meanings[0].def.slice(0, 80);
+      if (posInput && !posInput.value) posInput.value = dict.meanings[0].pos;
+      if (exInput && !exInput.value && dict.meanings[0].example) exInput.value = dict.meanings[0].example;
+    } else {
+      box.innerHTML = `离线词库暂未收录，可点击上方「AI 语境精讲」或手动保存至生词本。`;
+    }
   }
 }
 
@@ -1065,6 +1087,7 @@ function renderWordbook() {
     ${scopeBar}
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
       <input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词或释义" />
+      ${scope === 'saved' && store.state.wordbook.length > 0 ? `<button class="btn btn-sm btn-primary" data-action="study-wordbook">复习生词</button>` : ''}
       <button class="btn btn-sm btn-soft" data-action="open-add-word">＋ 添加</button>
     </div>
     ${list.length === 0 ? `<div class="card" style="text-align:center;padding:36px 16px;"><p style="margin:0 0 14px;color:var(--text-muted);">生词本还是空的</p><button class="btn btn-primary" data-action="wb-scope" data-val="all">浏览全部词库</button></div>` : `
@@ -1140,6 +1163,7 @@ function renderSettingsDrawer() {
       <div class="form-group"><label>默认口音</label><select class="select-input" id="set-accent"><option value="en-GB" ${accent === 'en-GB' ? 'selected' : ''}>英式英语 (UK)</option><option value="en-US" ${accent === 'en-US' ? 'selected' : ''}>美式英语 (US)</option></select></div>
       <div class="form-group"><label>默认语速</label><select class="select-input" id="set-rate"><option value="0.75" ${rate === 0.75 ? 'selected' : ''}>0.75x 慢速</option><option value="1" ${rate === 1 ? 'selected' : ''}>1.0x 常速</option><option value="1.2" ${rate === 1.2 ? 'selected' : ''}>1.2x 较快</option></select></div>
       <div class="form-group"><label>界面主题</label><select class="select-input" id="set-theme"><option value="light" ${theme === 'light' ? 'selected' : ''}>浅色护眼</option><option value="dark" ${theme === 'dark' ? 'selected' : ''}>深色夜间</option></select></div>
+      <div class="form-group"><label>阅读字号</label><select class="select-input" id="set-reader-font"><option value="sm" ${(store.state.settings.readerFontSize || 'md') === 'sm' ? 'selected' : ''}>偏小</option><option value="md" ${(store.state.settings.readerFontSize || 'md') === 'md' ? 'selected' : ''}>标准</option><option value="lg" ${(store.state.settings.readerFontSize || 'md') === 'lg' ? 'selected' : ''}>偏大（长文护眼）</option></select></div>
       <div class="form-group"><label>每日目标（次）</label><input class="text-input" type="number" min="5" max="200" id="set-daily-goal" value="${dailyGoal}" /></div>
       <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;"><input type="checkbox" id="set-auto-speak" ${autoSpeak ? 'checked' : ''} /> 切词时自动朗读</label>
     </div>
@@ -1303,7 +1327,7 @@ document.addEventListener('click', async (e) => {
   else if (action === 'speak-slang-ex') speakExampleAudio('slang', el.dataset.id, el.dataset.text);
   else if (action === 'speak-accent') speakText(el.dataset.text, { accent: el.dataset.accent, rate: store.state.settings.rate });
   else if (action === 'speak-slow') speakText(el.dataset.text, { accent: store.state.settings.accent, rate: 0.7 });
-  else if (action === 'qwen-word') openQwenWordDeepDive(el.dataset.word);
+  else if (action === 'qwen-word') openQwenWordDeepDive(el.dataset.word, el.dataset.context || '');
   else if (action === 'lookup-slang') openSlangLookupModal(el.dataset.id);
   else if (action === 'vocab-filter') { ui.vocabFilter = el.dataset.val; ui.currentWordId = null; render(); }
   else if (action === 'vocab-mode') { ui.vocabMode = el.dataset.val; ui.cardFlipped = false; ui.lastRatedQuality = null; ui.quizAnswered = null; ui.spellingFeedback = null; ui.spellingShowHint = false; render(); }
@@ -1397,8 +1421,26 @@ document.addEventListener('click', async (e) => {
     }
     render();
   }
-  else if (action === 'open-article') { ui.activeArticleId = el.dataset.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-  else if (action === 'reading-back') { stopSpeaking(); ui.isPlayingArticle = false; ui.activeArticleId = null; render(); }
+  else if (action === 'speak-para') {
+    const idx = Number(el.dataset.idx);
+    if (ui.speakingParaIdx === idx) {
+      stopSpeaking();
+      ui.speakingParaIdx = -1;
+      render();
+      return;
+    }
+    ui.isPlayingArticle = false;
+    ui.speakingParaIdx = idx;
+    render();
+    speak(el.dataset.text, () => {
+      if (ui.speakingParaIdx === idx) {
+        ui.speakingParaIdx = -1;
+        if (ui.tab === 'reading') render();
+      }
+    });
+  }
+  else if (action === 'open-article') { ui.activeArticleId = el.dataset.id; ui.speakingParaIdx = -1; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (action === 'reading-back') { stopSpeaking(); ui.isPlayingArticle = false; ui.speakingParaIdx = -1; ui.activeArticleId = null; render(); }
   else if (action === 'reader-font') { store.updateSettings({ readerFontSize: el.dataset.val }); render(); }
   else if (action === 'reading-toggle-zh') { ui.showZhInReader = !ui.showZhInReader; render(); }
   else if (action === 'reading-play-all') {
@@ -1419,7 +1461,10 @@ document.addEventListener('click', async (e) => {
     }
   } else if (action === 'reading-mark-done') { store.logArticleRead(el.dataset.id); showToast('阅读打卡成功！'); render(); }
   else if (action === 'article-quiz') { ui.articleQuizAnswers[el.dataset.key] = Number(el.dataset.idx); render(); }
-  else if (action === 'lookup-word') openWordLookupModal(el.dataset.word);
+  else if (action === 'lookup-word') {
+    const paraText = el.closest('.reader-paragraph')?.querySelector('.reader-en')?.textContent || '';
+    openWordLookupModal(el.dataset.word, paraText);
+  }
   else if (action === 'ai-subtab') { ui.aiSubTab = el.dataset.val; render(); }
   else if (action === 'ai-check-status') refreshQwenStatus(true, true);
   else if (action === 'ai-live-test') {
@@ -1680,6 +1725,7 @@ document.addEventListener('change', (e) => {
   else if (e.target.id === 'set-accent') { store.updateSettings({ accent: e.target.value }); syncHeaderAndTheme(); }
   else if (e.target.id === 'set-rate') store.updateSettings({ rate: Number(e.target.value) });
   else if (e.target.id === 'set-theme') { store.updateSettings({ theme: e.target.value }); syncHeaderAndTheme(); }
+  else if (e.target.id === 'set-reader-font') { store.updateSettings({ readerFontSize: e.target.value }); if (ui.tab === 'reading') render(); }
   else if (e.target.id === 'set-auto-speak') store.updateSettings({ autoSpeak: e.target.checked });
   else if (e.target.id === 'import-file-input') {
     const file = e.target.files?.[0];
@@ -1736,6 +1782,27 @@ document.addEventListener('focusout', () => {
 });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncKeyboardState);
+}
+
+// Native Android hardware/gesture back button handling
+if (window.Capacitor?.Plugins?.App?.addListener) {
+  window.Capacitor.Plugins.App.addListener('backButton', () => {
+    if (!modalBackdrop.classList.contains('hidden')) {
+      closeModal();
+    } else if (ui.drawerOpen) {
+      closeSettingsDrawer();
+    } else if (ui.tab === 'reading' && ui.activeArticleId) {
+      stopSpeaking();
+      ui.isPlayingArticle = false;
+      ui.speakingParaIdx = -1;
+      ui.activeArticleId = null;
+      render();
+    } else if (ui.tab !== 'vocab') {
+      setTab('vocab');
+    } else {
+      window.Capacitor.Plugins.App.exitApp();
+    }
+  });
 }
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstallPrompt = e; });

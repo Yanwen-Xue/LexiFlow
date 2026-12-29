@@ -527,7 +527,8 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 .article-grid, .roots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .article-card { cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; transition: transform 0.15s ease; }
 .article-card:hover { transform: translateY(-2px); }
-.reader-paragraph { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.reader-paragraph { padding: 14px 0; border-bottom: 1px solid var(--border); transition: background 0.18s ease; }
+.reader-paragraph.speaking { background: var(--surface-2); border-radius: 12px; padding: 14px 12px; margin: 4px -12px; border-bottom-color: transparent; }
 .reader-paragraph:last-of-type { border-bottom: none; }
 .reader-en { line-height: 1.9; margin: 0 0 6px; color: var(--text); }
 .reader-size-sm .reader-en { font-size: 15px; }

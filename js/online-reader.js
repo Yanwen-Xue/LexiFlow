@@ -256,3 +256,36 @@ export async function fetchOnlineArticles(force = false) {
   } catch {}
   return { articles: merged, fromCache: false, source: fetched[0]?.source || 'Online' };
 }
+
+// Live online English dictionary lookup for rare/specialized words not in the 7,347 offline bank
+const dictCache = new Map();
+
+export async function lookupWordOnline(word) {
+  const clean = String(word || '').trim().toLowerCase().replace(/[^a-z'-]/g, '');
+  if (!clean) return null;
+  if (dictCache.has(clean)) return dictCache.get(clean);
+  try {
+    const url = `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`;
+    const data = await httpGetJson(url, 7000);
+    const entry = Array.isArray(data) ? data[0] : null;
+    if (!entry) return null;
+    const phonetic =
+      entry.phonetic ||
+      (entry.phonetics || []).find((p) => p.text)?.text ||
+      '';
+    const meanings = (entry.meanings || []).slice(0, 3).map((m) => ({
+      pos: m.partOfSpeech || '',
+      def: m.definitions?.[0]?.definition || '',
+      example: m.definitions?.[0]?.example || ''
+    })).filter((m) => m.def);
+    const result = {
+      word: entry.word || clean,
+      phonetic,
+      meanings
+    };
+    dictCache.set(clean, result);
+    return result;
+  } catch {
+    return null;
+  }
+}

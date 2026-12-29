@@ -213,6 +213,14 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Moreover, rather than descending into chaos, islanders adapted ingeniously to a treeless landscape by building rock gardens that trapped moisture and enriched volcanic soil. Many historians now argue that the sharpest demographic decline occurred only after nineteenth-century slave raids and introduced diseases devastated a previously resilient community.',
         zh: '此外，岛民并未陷入混乱，而是通过修建能够锁水并肥沃火山土壤的石园，巧妙适应了无树环境。许多历史学家如今认为，最剧烈的人口锐减其实发生在19世纪奴隶劫掠和外来疫病重创这一原本极具韧性的社区之后。'
+      },
+      {
+        en: 'High-resolution satellite imaging and soil-chemistry analyses have recently confirmed how extensive this lithic-mulch agriculture actually was. By scattering weathered basalt stones across sweet-potato plots, farmers buffered daytime soil temperatures, reduced wind evaporation, and slowly leached essential mineral nutrients into the ground.',
+        zh: '高分辨率卫星成像与土壤化学分析近期证实了这种石块覆盖农业的规模之广。通过在甘薯田间铺撒风化玄武岩碎石，农夫调节了白天的土壤温度、减少了风蚀蒸发，并让关键矿物质养分缓慢渗入土壤。'
+      },
+      {
+        en: 'For contemporary environmental scientists, the revised story of Rapa Nui carries a subtler lesson than the old collapse myth. Human societies are neither inevitably destructive nor immune to external shocks; rather, ecological outcomes emerge from the interplay of invasive species, adaptive innovation, and geopolitical vulnerability.',
+        zh: '对当代环境科学家而言，修正后的拉帕努伊岛历史比旧的“自我毁灭神话”蕴含着更微妙的启示。人类社会既非注定自我毁灭，也非对外部冲击免疫；相反，生态结局源于入侵物种、适应性创新与地缘脆弱性之间的相互作用。'
       }
     ],
     quiz: [
@@ -249,6 +257,14 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Experiments consistently show that even a single night of sleep deprivation can impair memory retention by up to 40 percent. For students preparing for demanding examinations, spacing study sessions across consecutive days with adequate rest proves far more effective than late-night cramming.',
         zh: '实验一致表明，哪怕仅熬夜一晚，记忆保持率就可能下降多达40%。对于备战高强度考试的学生而言，将学习分散在连续几天并保证充足休息，远比深夜突击死记硬背有效得多。'
+      },
+      {
+        en: 'Beyond academic recall, nocturnal sleep performs an equally crucial emotional calibration. Functional MRI scans demonstrate that well-rested participants maintain strong communication between the prefrontal cortex and the amygdala, enabling calm, measured reactions to stress, whereas sleep-deprived brains exhibit up to 60 percent greater emotional reactivity.',
+        zh: '除了学业记忆提取外，夜间睡眠还承担着同样关键的情绪校准功能。功能性磁共振扫描显示，休息充分的受试者前额叶皮层与杏仁核之间保持强连接，能冷静克制地应对压力，而睡眠不足的大脑情绪反应过度幅可达60%。'
+      },
+      {
+        en: 'Practical sleep-hygiene research highlights two deceptively simple habits: maintaining consistent wake times—even on weekends—and dimming blue-rich screen light an hour before bed. Together, these cues anchor the body’s circadian rhythm, allowing both deep slow-wave and REM stages to unfold in their natural biological sequence.',
+        zh: '实用的睡眠卫生研究强调两个看似简单的习惯：即使在周末也保持固定的起床时间，以及睡前一小时调暗富含蓝光的屏幕光线。这两项信号共同锚定人体的昼夜节律，让深度慢波睡眠与快速眼动阶段按自然生理顺序充分展开。'
       }
     ],
     quiz: [
