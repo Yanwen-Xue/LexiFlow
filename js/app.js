@@ -97,7 +97,7 @@ const ui = {
   isPlayingArticle: false,
   speakingParaIdx: -1,
   articleQuizAnswers: {},
-  onlineArticles: getCachedOnlineArticles().articles,
+  onlineArticles: getCachedOnlineArticles(getActiveLang()).articles,
   onlineLoading: false,
   onlineError: '',
   onlineTranslations: {},
@@ -309,7 +309,7 @@ function setTab(tab) {
   if (tab === 'ai') {
     if (!ui.aiStatus.checked) refreshQwenStatus(false);
   }
-  if (tab === 'reading' && navigator.onLine !== false && isOnlineCacheStale() && !ui.onlineLoading) {
+  if (tab === 'reading' && navigator.onLine !== false && isOnlineCacheStale(getActiveLang()) && !ui.onlineLoading) {
     loadLiveArticles(false);
   }
   render();
@@ -318,20 +318,23 @@ function setTab(tab) {
 
 function getAllArticles() {
   const l = getActiveLang();
-  if (l !== 'en' && LANG_PACKS[l]) return LANG_PACKS[l].articles;
-  return [...ui.onlineArticles, ...BUILTIN_ARTICLES];
+  const builtins = l !== 'en' && LANG_PACKS[l] ? LANG_PACKS[l].articles : BUILTIN_ARTICLES;
+  return [...ui.onlineArticles, ...builtins];
 }
 
 async function loadLiveArticles(force = false) {
   if (ui.onlineLoading) return;
+  const lang = getActiveLang();
   ui.onlineLoading = true;
   ui.onlineError = '';
   if (ui.tab === 'reading') render();
   try {
-    const res = await fetchOnlineArticles(force);
-    ui.onlineArticles = res.articles || [];
-    if (res.error) ui.onlineError = res.error;
-    else if (force) showToast(`已更新 ${ui.onlineArticles.length} 篇外刊长文`);
+    const res = await fetchOnlineArticles(force, lang);
+    if (getActiveLang() === lang) {
+      ui.onlineArticles = res.articles || [];
+      if (res.error) ui.onlineError = res.error;
+      else if (force) showToast(`已更新 ${ui.onlineArticles.length} 篇外刊长文`);
+    }
   } catch (err) {
     ui.onlineError = err.message || '外刊拉取失败';
     if (force) showToast(ui.onlineError);
@@ -1024,31 +1027,22 @@ function renderReading() {
   }
 
   const lang = getActiveLang();
-  const filter = lang !== 'en'
-    ? (['ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all')
-    : (['online', 'ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all');
+  const examTabLbl = lang === 'ja' ? 'JLPT' : lang === 'es' ? 'DELE' : '雅思';
+  const filter = ['online', 'ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all';
   const filtered = allArts.filter((a) => filter === 'all' || a.category === filter);
 
   contentEl.innerHTML = `
     <div style="margin-bottom:12px;">
-      ${lang === 'en' ? `
-        <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr);">
-          <button class="pill ${filter === 'online' ? 'active' : ''}" data-action="reading-filter" data-val="online">外刊</button>
-          <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">雅思</button>
-          <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常</button>
-          <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
-        </div>
-      ` : `
-        <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
-          <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
-          <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">${lang === 'ja' ? 'JLPT 进阶' : 'DELE 进阶'}</button>
-          <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常情景</button>
-        </div>
-      `}
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr);">
+        <button class="pill ${filter === 'online' ? 'active' : ''}" data-action="reading-filter" data-val="online">外刊</button>
+        <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">${examTabLbl}</button>
+        <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常</button>
+        <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
+      </div>
     </div>
-    ${lang === 'en' && (filter === 'online' || filter === 'all') ? `
+    ${filter === 'online' || filter === 'all' ? `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:12.5px;color:var(--text-muted);">
-        <span>${ui.onlineLoading ? '正在联网抓取最新外刊长文...' : ui.onlineArticles.length ? `已缓存 ${ui.onlineArticles.length} 篇联网外刊（离线可读）` : (ui.onlineError || '联网后自动抓取原版英文长文')}</span>
+        <span>${ui.onlineLoading ? '正在联网抓取最新长文...' : ui.onlineArticles.length ? `已缓存 ${ui.onlineArticles.length} 篇联网文章（离线可读）` : (ui.onlineError || '联网后自动抓取原版长文')}</span>
         <button class="text-action" style="color:var(--text);font-weight:600;" data-action="refresh-online-articles">${ui.onlineLoading ? '加载中' : '刷新外刊'}</button>
       </div>
     ` : ''}
@@ -1559,9 +1553,12 @@ document.addEventListener('click', async (e) => {
     ui.wordbookSearch = '';
     ui.rootSearch = '';
     ui.slangSearch = '';
-    if (nextLang === 'ja') ui.freeSentence = '毎日少しずつ続けることが一番大切です。';
-    else if (nextLang === 'es') ui.freeSentence = 'La constancia es la clave para hablar con fluidez.';
-    else ui.freeSentence = 'Consistency beats intensity when learning a new language.';
+    ui.onlineArticles = getCachedOnlineArticles(nextLang).articles;
+    ui.onlineError = '';
+    ui.freeSentence = getDefaultFreeSentence(nextLang);
+    if (ui.tab === 'reading' && navigator.onLine !== false && isOnlineCacheStale(nextLang)) {
+      loadLiveArticles(false);
+    }
     const names = { en: 'English 英语', ja: '日本語 日语', es: 'Español 西班牙语' };
     showToast(`已切换：${names[nextLang] || nextLang}`);
     render();
@@ -1745,10 +1742,11 @@ document.addEventListener('click', async (e) => {
     ui.onlineTranslations[key] = '翻译中...';
     render();
     try {
+      const targetLangName = getActiveLang() === 'ja' ? '日语' : getActiveLang() === 'es' ? '西班牙语' : '英文';
       const zh = await askAi({
         settings: store.state.settings,
         messages: [
-          { role: 'system', content: '请将下面的英文段落翻译为自然流畅的中文，只输出译文，不要多余解释。' },
+          { role: 'system', content: `请将下面的${targetLangName}段落翻译为自然流畅的中文，只输出译文，不要多余解释。` },
           { role: 'user', content: text }
         ],
         temperature: 0.3
@@ -1785,7 +1783,7 @@ document.addEventListener('click', async (e) => {
     const art = getAllArticles().find((a) => a.id === ui.activeArticleId);
     if (!art) return;
     ui.isPlayingArticle = true;
-    if (art.isOnline || art.id.startsWith('ielts-')) {
+    if (art.isOnline || getActiveLang() !== 'en' || art.id.startsWith('ielts-')) {
       playArticleSequentially(art, 0);
     } else {
       render();
