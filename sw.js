@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lexiflow-v13';
+const CACHE_NAME = 'lexiflow-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './js/store.js',
   './js/speech.js',
   './js/ai.js',
+  './js/online-reader.js',
   './js/data-vocab.js',
   './js/data-vocab-extra.js',
   './js/data-roots.js',

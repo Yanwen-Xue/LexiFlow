@@ -23,6 +23,18 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Beyond cooling, green roofs provide substantial stormwater management benefits. Whereas conventional impervious rooftops channel heavy rainfall directly into overwhelmed drainage pipes, vegetated substrates absorb a large fraction of precipitation, reducing flash-flood risks while extending the lifespan of underlying waterproofing membranes.',
         zh: '除降温外，绿色屋顶还带来显著的雨水管理效益。传统不透水屋顶会将暴雨直接排入不堪重负的排水管网，而植被基质能吸收大量降水，既降低内涝风险，又延长底层防水卷材的使用寿命。'
+      },
+      {
+        en: 'Ecological surveys in Zurich, Toronto, and Singapore reveal that even modest rooftop meadows act as stepping-stone habitats for native bees, butterflies, and migratory birds. By connecting fragmented urban parks vertically, vegetated roofs restore pollination corridors that had largely vanished from concrete downtown districts.',
+        zh: '苏黎世、多伦多和新加坡的生态调查表明，哪怕面积不大的屋顶草甸也能为本土蜜蜂、蝴蝶和候鸟充当“踏脚石”栖息地。通过垂直串联碎片化的城市公园，植被屋顶恢复了在钢筋水泥市中心几乎消失的授粉廊道。'
+      },
+      {
+        en: 'Nevertheless, widespread adoption faces structural and financial hurdles. Older buildings often lack the load-bearing capacity to support saturated soil, requiring costly steel reinforcement, while upfront installation expenses remain two to three times higher than those of conventional bitumen roofs.',
+        zh: '尽管如此，大规模推广仍面临结构与资金障碍。老旧建筑往往缺乏承载饱水土壤的承重能力，需要昂贵的钢结构加固，而且前期安装费用仍是传统沥青屋顶的两到三倍。'
+      },
+      {
+        en: 'To bridge this gap, forward-looking municipalities combine mandatory bylaws for new commercial developments with property-tax rebates and stormwater fee reductions. When evaluated over a forty-year lifecycle—factoring in lower summer cooling bills and deferred roof replacement—green roofs consistently outperform traditional alternatives.',
+        zh: '为弥合这一差距，富有远见的市政当局将新建商业项目的强制法规与房产税减免及雨水费优惠结合起来。如果放在40年全生命周期内评估——计入更低的夏季制冷电费与延后的屋顶翻新成本——绿色屋顶的综合回报持续优于传统方案。'
       }
     ],
     quiz: [
@@ -69,6 +81,14 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Designing a timepiece immune to pitching decks, humidity, and temperature swings took Harrison three decades. His fourth model, H4, resembled an oversized pocket watch fitted with diamond bearings to minimize friction and a bimetallic strip to compensate for thermal expansion, achieving remarkable precision during its 1761 Atlantic trial.',
         zh: '设计一台不受甲板颠簸、湿度和温差影响的计时器耗费了哈里森三十年。他的第四代模型 H4 宛如一块超大怀表，配有钻石轴承以减小摩擦，并用双金属片补偿热胀冷缩，在1761年的大西洋海试中展现出惊人精度。'
+      },
+      {
+        en: 'Upon arriving in Jamaica after eighty-one days at sea, H4 had lost only five seconds—corresponding to a navigational error of barely one nautical mile, far surpassing the Parliament’s strictest threshold. Yet the Board of Longitude, dominated by rival astronomers, hesitated to award the full prize, demanding that another watchmaker prove the design could be replicated.',
+        zh: '在海上航行81天抵达牙买加后，H4 仅慢了5秒——对应的航海定位误差不足一海里，远超议会最严苛的标准。然而由竞争对手天文学家主导的经度委员会却迟迟不肯颁发全额奖金，要求另一位制表师证明该设计可被复制。'
+      },
+      {
+        en: 'Larcum Kendall’s faithful copy, K1, later accompanied Captain James Cook across the Pacific and proved so dependable that Cook affectionately called it his "never-failing guide." Only after King George III personally intervened in 1773 did an eighty-year-old Harrison finally receive recognition, laying the foundation for modern global navigation and standardized time zones.',
+        zh: '拉库姆·肯德尔制作的忠实复制品 K1 后来随詹姆斯·库克船长横渡太平洋，表现极其可靠，被库克亲切地称为“永不失灵的向导”。直到1773年乔治三世国王亲自干预，八十岁高龄的哈里森才最终获得认可，为现代全球航海与标准时区奠定了基石。'
       }
     ],
     quiz: [
@@ -105,6 +125,14 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Clinical records further suggest that lifelong bilingualism contributes to cognitive reserve, enabling aging brains to cope more effectively with age-related pathology. While bilingualism does not prevent physical brain changes, empirical evidence indicates that symptoms of dementia tend to appear several years later in active bilinguals than in comparable monolinguals.',
         zh: '临床记录进一步表明，终身双语使用有助于建立认知储备，使衰老的大脑能更有效地应对年龄相关的病变。尽管双语不能阻止大脑的生理变化，但实证研究表明，活跃双语者出现痴呆症状的时间往往比条件相当的单语者晚数年。'
+      },
+      {
+        en: 'Crucially, researchers emphasize that these structural benefits are not restricted to cradle bilinguals. Adults who commit to regular second-language study also exhibit measurable increases in grey-matter density within regions linked to working memory and auditory processing, provided they engage with the language actively rather than passively memorizing isolated lists.',
+        zh: '关键在于，研究者强调这些结构性益处并不局限于自幼接触双语的人群。坚持规律学习第二语言的成年人，只要主动运用语言而非被动死记孤立词表，其与工作记忆和听觉处理相关脑区的灰质密度同样会出现可测量的增长。'
+      },
+      {
+        en: 'At the same time, psychologists warn against exaggerating a uniform "bilingual advantage." Socioeconomic status, educational attainment, and how frequently a speaker switches languages in daily life all modulate cognitive outcomes—making bilingualism best understood not as a magic pill, but as one of the richest forms of lifelong mental engagement.',
+        zh: '与此同时，心理学家也提醒不要夸大千篇一律的“双语优势”。社会经济地位、受教育程度以及日常生活中切换语言的频率都会调节认知结果——因此，把双语能力理解为最丰富的终身脑力参与方式之一，而非包治百病的灵丹妙药，才更为科学。'
       }
     ],
     quiz: [
@@ -141,6 +169,14 @@ export const IELTS_EXAM_ARTICLES = [
       {
         en: 'Consequently, agricultural economists view vertical farming not as a wholesale replacement for traditional fields—which remain indispensable for calorie-dense staple crops like wheat, rice, and maize—but as a complementary system suited to high-value herbs and perishable produce.',
         zh: '因此，农业经济学家并不认为垂直农业会全面取代传统农田（小麦、水稻、玉米等高热量主粮仍离不开农田），而是将其视为适合高价值香草与易腐蔬果的互补体系。'
+      },
+      {
+        en: 'Recent engineering breakthroughs are steadily narrowing the energy gap. Automated sensors now tailor light spectra and nutrient concentrations to each growth stage, while waste heat captured from nearby data centres or district-heating grids can warm indoor greenhouses during winter months at minimal extra cost.',
+        zh: '近期的工程突破正在稳步缩小能耗差距。自动化传感器如今能针对每个生长阶段精准调节光谱与营养液浓度，而从附近数据中心或区域供热管网回收的余热，可在冬季以极低额外成本为室内温室保温。'
+      },
+      {
+        en: 'In land-scarce city-states such as Singapore and arid Gulf nations that import over eighty percent of their food, even partial self-sufficiency in fresh greens offers strategic resilience against global shipping shocks and extreme weather along distant agricultural corridors.',
+        zh: '在新加坡这类土地稀缺的城市国家以及逾八成粮食依赖进口的干旱海湾国家，哪怕仅实现新鲜绿叶菜的部分自给，也能在面对全球航运冲击和遥远产区极端天气时提供关键的战略韧性。'
       }
     ],
     quiz: [

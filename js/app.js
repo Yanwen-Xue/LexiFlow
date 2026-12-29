@@ -6,6 +6,7 @@ import { BUILTIN_SLANG } from './data-slang.js';
 import { store, getTodayKey } from './store.js';
 import { speakText, playAudioFile, stopSpeaking, isRecognitionSupported, startRecognition } from './speech.js';
 import { checkAiStatus, askAi, AI_PROVIDERS, AI_SCENARIOS, getProviderKey } from './ai.js';
+import { getCachedOnlineArticles, isOnlineCacheStale, fetchOnlineArticles } from './online-reader.js';
 
 const BUILTIN_ARTICLES = [...IELTS_EXAM_ARTICLES, ...BASE_ARTICLES, ...EXTRA_ARTICLES];
 
@@ -38,11 +39,15 @@ const ui = {
   shadowResult: null,
   activeRecognition: null,
   drawerOpen: false,
-  readingFilter: store.state.settings.track || 'all',
+  readingFilter: 'all',
   activeArticleId: null,
   showZhInReader: true,
   isPlayingArticle: false,
   articleQuizAnswers: {},
+  onlineArticles: getCachedOnlineArticles().articles,
+  onlineLoading: false,
+  onlineError: '',
+  onlineTranslations: {},
   aiSubTab: 'chat',
   aiStatus: { checked: false, connected: false, models: [], qwenModels: [], error: '' },
   aiScenarioId: store.state.settings.track === 'daily' ? 'daily-cafe' : 'ielts-speaking',
@@ -220,8 +225,34 @@ function setTab(tab) {
   if (tab === 'ai') {
     if (!ui.aiStatus.checked) refreshQwenStatus(false);
   }
+  if (tab === 'reading' && navigator.onLine !== false && isOnlineCacheStale() && !ui.onlineLoading) {
+    loadLiveArticles(false);
+  }
   render();
   if (tab !== 'ai') window.scrollTo(0, 0);
+}
+
+function getAllArticles() {
+  return [...ui.onlineArticles, ...BUILTIN_ARTICLES];
+}
+
+async function loadLiveArticles(force = false) {
+  if (ui.onlineLoading) return;
+  ui.onlineLoading = true;
+  ui.onlineError = '';
+  if (ui.tab === 'reading') render();
+  try {
+    const res = await fetchOnlineArticles(force);
+    ui.onlineArticles = res.articles || [];
+    if (res.error) ui.onlineError = res.error;
+    else if (force) showToast(`已更新 ${ui.onlineArticles.length} 篇外刊长文`);
+  } catch (err) {
+    ui.onlineError = err.message || '外刊拉取失败';
+    if (force) showToast(ui.onlineError);
+  } finally {
+    ui.onlineLoading = false;
+    if (ui.tab === 'reading') render();
+  }
 }
 
 function speakExampleAudio(folder, id, text, rateOverride = null) {
@@ -482,7 +513,7 @@ function renderVocab() {
         <div style="margin-bottom:14px;">${formatMeaningHtml(word.meaningZh, word.pos)}</div>
         ${word.root ? (ui.spellingShowHint
           ? `<div class="root-box" style="margin:0 0 14px;"><div class="detail-label">词根提示</div><div style="font-size:13.5px;">${escapeHtml(word.root)}</div></div>`
-          : `<div style="margin-bottom:14px;"><button class="text-action" style="color:var(--text-secondary);text-decoration:underline;" data-action="spelling-show-hint">想不起来？查看词根提示</button></div>`
+          : `<div style="margin-bottom:14px;"><button class="text-action" style="color:var(--text-secondary);text-decoration:underline;" data-action="spelling-show-hint">词根提示</button></div>`
         ) : ''}
         <form id="spelling-form" style="display:flex;gap:8px;flex-wrap:wrap;">
           <input class="text-input" id="spelling-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入英文拼写（首字母：${escapeHtml(word.word[0])}...）" style="flex:1;min-width:180px;" />
@@ -748,54 +779,61 @@ function openSlangLookupModal(slangId) {
 }
 
 function renderReading() {
+  const allArts = getAllArticles();
   if (ui.activeArticleId) {
-    const art = BUILTIN_ARTICLES.find((a) => a.id === ui.activeArticleId);
+    const art = allArts.find((a) => a.id === ui.activeArticleId);
     if (!art) { ui.activeArticleId = null; return renderReading(); }
     const isRead = store.state.readArticles.includes(art.id);
     const fontSize = store.state.settings.readerFontSize || 'md';
 
     contentEl.innerHTML = `
       <div class="toolbar">
-        <button class="btn btn-sm" data-action="reading-back">← 返回短文列表</button>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <div class="pill-group">${[['sm', '小'], ['md', '中'], ['lg', '大']].map(([val, lbl]) => `<button class="pill ${fontSize === val ? 'active' : ''}" data-action="reader-font" data-val="${val}">${lbl}</button>`).join('')}</div>
-          <button class="btn btn-sm" data-action="reading-toggle-zh">${ui.showZhInReader ? '🙈 隐藏中文' : '👁️ 显示双语'}</button>
-          <button class="btn btn-sm btn-soft" data-action="reading-play-all">${ui.isPlayingArticle ? '⏹️ 停止朗读' : '🔊 朗读全文'}</button>
-          <button class="btn btn-sm ${isRead ? '' : 'btn-primary'}" data-action="reading-mark-done" data-id="${art.id}">${isRead ? '✅ 已打卡' : '✓ 完成阅读打卡'}</button>
+        <button class="btn btn-sm" data-action="reading-back">← 返回</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-sm" data-action="reading-toggle-zh">${ui.showZhInReader ? '隐藏中文' : '显示中文'}</button>
+          <button class="btn btn-sm btn-soft" data-action="reading-play-all">${ui.isPlayingArticle ? '停止朗读' : '朗读全文'}</button>
+          <button class="btn btn-sm ${isRead ? '' : 'btn-primary'}" data-action="reading-mark-done" data-id="${art.id}">${isRead ? '已读' : '打卡'}</button>
         </div>
       </div>
       <div class="card reader-size-${fontSize}">
-        <span class="badge ${art.category === 'daily' ? 'badge-daily' : ''}">${escapeHtml(art.tag)} · ${escapeHtml(art.readTime)}</span>
+        <span class="badge">${escapeHtml(art.tag)} · ${escapeHtml(art.readTime)}</span>
         <h2 style="margin:10px 0 4px;">${escapeHtml(art.title)}</h2>
-        <p style="margin:0 0 12px;color:var(--text-muted);font-size:14px;">${escapeHtml(art.titleZh)} · 点击任意英文单词可听发音、查词根、调用 Qwen 精讲并收藏</p>
+        <p style="margin:0 0 12px;color:var(--text-muted);font-size:13.5px;">${escapeHtml(art.titleZh)} · 点击任意单词查词发音</p>
         ${art.keyWords && art.keyWords.length ? `
           <div class="detail-section" style="margin:0 0 14px;padding:10px 12px;">
-            <div class="detail-label" style="margin-bottom:6px;">🔑 本文核心词汇 & 🔥 地道俚语（点击查解析）</div>
+            <div class="detail-label" style="margin-bottom:6px;">核心词汇</div>
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
-              ${findArticleSlangs(art).map((s) => `<button class="word-chip slang-chip" data-action="lookup-slang" data-id="${s.id}">🔥 ${escapeHtml(s.expr)}</button>`).join('')}
+              ${findArticleSlangs(art).map((s) => `<button class="word-chip" data-action="lookup-slang" data-id="${s.id}">${escapeHtml(s.expr)}</button>`).join('')}
               ${art.keyWords.map((kw) => `<button class="word-chip in-bank" data-action="lookup-word" data-word="${escapeHtml(kw)}">${escapeHtml(kw)}</button>`).join('')}
             </div>
           </div>
         ` : ''}
-        ${art.paragraphs.map((p, idx) => `
-          <div class="reader-paragraph">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <span style="font-size:12px;font-weight:700;color:var(--text-muted);">段落 ${idx + 1}</span>
-              <button class="btn btn-sm" data-action="speak-word" data-text="${escapeHtml(p.en)}">🔊 朗读本段</button>
+        ${art.paragraphs.map((p, idx) => {
+          const tKey = `${art.id}-${idx}`;
+          const zhText = p.zh || ui.onlineTranslations[tKey] || '';
+          return `
+            <div class="reader-paragraph">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span style="font-size:12px;color:var(--text-muted);">段落 ${idx + 1}</span>
+                <div style="display:flex;gap:10px;align-items:center;">
+                  ${!zhText ? `<button class="text-action" data-action="translate-para" data-key="${tKey}" data-text="${escapeHtml(p.en)}">AI 翻译</button>` : ''}
+                  <button class="text-action" data-action="speak-word" data-text="${escapeHtml(p.en)}">朗读本段</button>
+                </div>
+              </div>
+              <p class="reader-en">${tokenizeParagraph(p.en)}</p>
+              ${ui.showZhInReader && zhText ? `<p class="reader-zh">${escapeHtml(zhText)}</p>` : ''}
             </div>
-            <p class="reader-en">${tokenizeParagraph(p.en)}</p>
-            ${ui.showZhInReader ? `<p class="reader-zh">${escapeHtml(p.zh)}</p>` : ''}
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
         ${art.quiz && art.quiz.length ? `
           <div class="detail-section" style="margin-top:20px;">
-            <div class="detail-label">📝 阅读理解自测</div>
+            <div class="detail-label">阅读自测</div>
             ${art.quiz.map((qItem, qIdx) => {
               const key = `${art.id}-${qIdx}`;
               const picked = ui.articleQuizAnswers[key];
               return `
                 <div style="margin-top:12px;">
-                  <div style="font-weight:700;font-size:14.5px;margin-bottom:8px;">Q${qIdx + 1}. ${escapeHtml(qItem.q)}</div>
+                  <div style="font-weight:600;font-size:14.5px;margin-bottom:8px;">Q${qIdx + 1}. ${escapeHtml(qItem.q)}</div>
                   <div style="display:flex;flex-direction:column;gap:8px;">
                     ${qItem.options.map((opt, oIdx) => {
                       let cls = 'quiz-option';
@@ -806,7 +844,7 @@ function renderReading() {
                       return `<button class="${cls}" data-action="article-quiz" data-key="${key}" data-idx="${oIdx}" ${picked !== undefined ? 'disabled' : ''}>${String.fromCharCode(65 + oIdx)}. ${escapeHtml(opt)}</button>`;
                     }).join('')}
                   </div>
-                  ${picked !== undefined ? `<div style="margin-top:8px;font-size:13px;color:var(--text-muted);">💡 解析：${escapeHtml(qItem.explanation)}</div>` : ''}
+                  ${picked !== undefined ? `<div style="margin-top:8px;font-size:13px;color:var(--text-muted);">解析：${escapeHtml(qItem.explanation)}</div>` : ''}
                 </div>
               `;
             }).join('')}
@@ -817,31 +855,49 @@ function renderReading() {
     return;
   }
 
-  const filtered = BUILTIN_ARTICLES.filter((a) => ui.readingFilter === 'all' || a.category === ui.readingFilter);
+  const filter = ['online', 'ielts', 'daily', 'all'].includes(ui.readingFilter) ? ui.readingFilter : 'all';
+  const filtered = allArts.filter((a) => filter === 'all' || a.category === filter);
+
   contentEl.innerHTML = `
-    <div style="margin-bottom:14px;">
-      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
-        ${[['all', `全部 (${BUILTIN_ARTICLES.length})`], ['ielts', '雅思真题与听力'], ['daily', '日常短文']].map(([val, label]) => `<button class="pill ${ui.readingFilter === val ? 'active' : ''}" data-action="reading-filter" data-val="${val}">${label}</button>`).join('')}
+    <div style="margin-bottom:12px;">
+      <div class="pill-group" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr);">
+        <button class="pill ${filter === 'online' ? 'active' : ''}" data-action="reading-filter" data-val="online">外刊</button>
+        <button class="pill ${filter === 'ielts' ? 'active' : ''}" data-action="reading-filter" data-val="ielts">雅思</button>
+        <button class="pill ${filter === 'daily' ? 'active' : ''}" data-action="reading-filter" data-val="daily">日常</button>
+        <button class="pill ${filter === 'all' ? 'active' : ''}" data-action="reading-filter" data-val="all">全部</button>
       </div>
     </div>
-    <div class="article-grid">
-      ${filtered.map((art) => {
-        const done = store.state.readArticles.includes(art.id);
-        return `
-          <div class="card article-card" data-action="open-article" data-id="${art.id}">
-            <div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-                <span class="badge ${art.category === 'daily' ? 'badge-primary' : ''}">${escapeHtml(art.tag)}</span>
-                <span style="font-size:12px;color:var(--text-muted);">${done ? '已读' : art.readTime}</span>
+    ${filter === 'online' || filter === 'all' ? `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:12.5px;color:var(--text-muted);">
+        <span>${ui.onlineLoading ? '正在联网抓取最新外刊长文...' : ui.onlineArticles.length ? `已缓存 ${ui.onlineArticles.length} 篇联网外刊（离线可读）` : (ui.onlineError || '联网后自动抓取原版英文长文')}</span>
+        <button class="text-action" style="color:var(--text);font-weight:600;" data-action="refresh-online-articles">${ui.onlineLoading ? '加载中' : '刷新外刊'}</button>
+      </div>
+    ` : ''}
+    ${filtered.length === 0 ? `
+      <div class="card" style="text-align:center;padding:36px 16px;">
+        <p style="margin:0 0 14px;color:var(--text-muted);">${ui.onlineLoading ? '正在获取最新英文外刊，请稍候...' : '暂无联网文章，点击下方立即抓取'}</p>
+        <button class="btn btn-primary" data-action="refresh-online-articles">获取最新外刊</button>
+      </div>
+    ` : `
+      <div class="article-grid">
+        ${filtered.map((art) => {
+          const done = store.state.readArticles.includes(art.id);
+          return `
+            <div class="card article-card" data-action="open-article" data-id="${art.id}">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                  <span class="badge">${escapeHtml(art.tag)}</span>
+                  <span style="font-size:12px;color:var(--text-muted);">${done ? '已读' : art.readTime}</span>
+                </div>
+                <h3 style="margin:0 0 5px;font-size:16.5px;line-height:1.4;">${escapeHtml(art.title)}</h3>
+                <div style="font-size:13.5px;color:var(--text-secondary);margin-bottom:6px;">${escapeHtml(art.titleZh)}</div>
+                <p style="margin:0;font-size:12.5px;color:var(--text-muted);">${escapeHtml(art.summary)}</p>
               </div>
-              <h3 style="margin:0 0 6px;font-size:17px;">${escapeHtml(art.title)}</h3>
-              <div style="font-size:14px;font-weight:600;color:var(--primary);margin-bottom:8px;">${escapeHtml(art.titleZh)}</div>
-              <p style="margin:0;font-size:13px;color:var(--text-muted);">${escapeHtml(art.summary)}</p>
             </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
+          `;
+        }).join('')}
+      </div>
+    `}
   `;
 }
 
@@ -1315,23 +1371,52 @@ document.addEventListener('click', async (e) => {
       onError: (msg) => showToast(msg),
       onEnd: () => { ui.shadowListening = false; ui.activeRecognition = null; render(); }
     });
-  } else if (action === 'reading-filter') { ui.readingFilter = el.dataset.val; render(); }
+  } else if (action === 'reading-filter') {
+    ui.readingFilter = el.dataset.val;
+    if (ui.readingFilter === 'online' && !ui.onlineArticles.length && !ui.onlineLoading) loadLiveArticles(false);
+    render();
+  } else if (action === 'refresh-online-articles') loadLiveArticles(true);
+  else if (action === 'translate-para') {
+    const key = el.dataset.key;
+    const text = el.dataset.text || '';
+    if (!key || !text) return;
+    ui.onlineTranslations[key] = '翻译中...';
+    render();
+    try {
+      const zh = await askAi({
+        settings: store.state.settings,
+        messages: [
+          { role: 'system', content: '请将下面的英文段落翻译为自然流畅的中文，只输出译文，不要多余解释。' },
+          { role: 'user', content: text }
+        ],
+        temperature: 0.3
+      });
+      ui.onlineTranslations[key] = zh.trim();
+    } catch (err) {
+      ui.onlineTranslations[key] = `翻译失败（请先在右上角设置中配置 AI Key）：${err.message}`;
+    }
+    render();
+  }
   else if (action === 'open-article') { ui.activeArticleId = el.dataset.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (action === 'reading-back') { stopSpeaking(); ui.isPlayingArticle = false; ui.activeArticleId = null; render(); }
   else if (action === 'reader-font') { store.updateSettings({ readerFontSize: el.dataset.val }); render(); }
   else if (action === 'reading-toggle-zh') { ui.showZhInReader = !ui.showZhInReader; render(); }
   else if (action === 'reading-play-all') {
     if (ui.isPlayingArticle) { stopSpeaking(); ui.isPlayingArticle = false; render(); return; }
-    const art = BUILTIN_ARTICLES.find((a) => a.id === ui.activeArticleId);
+    const art = getAllArticles().find((a) => a.id === ui.activeArticleId);
     if (!art) return;
     ui.isPlayingArticle = true; render();
-    const audioUrl = `./audio/articles/${art.id}.mp3`;
     const onDone = () => { ui.isPlayingArticle = false; render(); };
-    playAudioFile(audioUrl, {
-      rate: store.state.settings.rate,
-      onEnd: onDone,
-      onFail: () => speak(art.paragraphs.map((p) => p.en).join(' '), onDone)
-    });
+    if (art.isOnline || art.id.startsWith('ielts-')) {
+      speak(art.paragraphs.map((p) => p.en).join(' '), onDone);
+    } else {
+      const audioUrl = `./audio/articles/${art.id}.mp3`;
+      playAudioFile(audioUrl, {
+        rate: store.state.settings.rate,
+        onEnd: onDone,
+        onFail: () => speak(art.paragraphs.map((p) => p.en).join(' '), onDone)
+      });
+    }
   } else if (action === 'reading-mark-done') { store.logArticleRead(el.dataset.id); showToast('阅读打卡成功！'); render(); }
   else if (action === 'article-quiz') { ui.articleQuizAnswers[el.dataset.key] = Number(el.dataset.idx); render(); }
   else if (action === 'lookup-word') openWordLookupModal(el.dataset.word);
