@@ -471,6 +471,9 @@ export function startHoldRecognition({ accent = 'en-GB', onPartial, onFinal, onE
             if (onError) onError('请允许麦克风权限后再按住说话');
             return;
           }
+          // Permission dialog stole touch focus; ask user to press and hold once more cleanly
+          if (onError) onError('麦克风权限已开启，请再次按住说话');
+          return;
         }
         if (cancelled || finished) return;
         if (typeof nativeRec.addListener === 'function') {

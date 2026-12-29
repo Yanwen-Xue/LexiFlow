@@ -338,6 +338,16 @@ class Store {
     return this.state.wordbook.includes(wordId);
   }
 
+  getActiveWordbookIds() {
+    const validIds = new Set(this.getAllVocab().map((w) => w.id));
+    return this.state.wordbook.filter((id) => validIds.has(id));
+  }
+
+  getActiveMistakeIds() {
+    const validIds = new Set(this.getAllVocab().map((w) => w.id));
+    return this.state.mistakes.filter((id) => validIds.has(id));
+  }
+
   addCustomWord(wordObj, silent = false) {
     const id = 'custom-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
     const entry = {
@@ -473,8 +483,8 @@ class Store {
       learning,
       unseen: all.length - mastered - learning,
       dueCount,
-      wordbookCount: this.state.wordbook.length,
-      mistakesCount: this.state.mistakes.length,
+      wordbookCount: this.getActiveWordbookIds().length,
+      mistakesCount: this.getActiveMistakeIds().length,
       todayReviewed: todayLog.reviewed,
       todayListening: todayLog.listening,
       todayReading: todayLog.reading,

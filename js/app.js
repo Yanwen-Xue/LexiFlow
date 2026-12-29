@@ -28,10 +28,22 @@ function getActiveRoots() {
   return l !== 'en' && LANG_PACKS[l] ? LANG_PACKS[l].roots : WORD_ROOTS;
 }
 
+function getDefaultFreeSentence(lang = getActiveLang()) {
+  if (lang === 'ja') return '毎日少しずつ続けることが一番大切です。';
+  if (lang === 'es') return 'La constancia es la clave para hablar con fluidez.';
+  return 'Consistency beats intensity when learning a new language.';
+}
+
+function extractTargetSpeechFromAi(raw = '') {
+  return String(raw || '')
+    .split(/\n+\s*(?:💡|中文|小贴士|贴士|表达点评|地道小贴士|实用表达|职场加分|点评|解析|翻译|Tip[:：])/)[0]
+    .trim();
+}
 function getActiveSlang() {
   const l = getActiveLang();
   return l !== 'en' && LANG_PACKS[l] ? LANG_PACKS[l].slang : BUILTIN_SLANG;
 }
+
 const AI_CHAT_STORAGE_KEY = 'lexiflow_ai_chat_v1';
 
 function loadSavedAiChat() {
@@ -72,7 +84,7 @@ const ui = {
   listenPool: [],
   listenHint: false,
   listenResult: null,
-  freeSentence: 'Consistency beats intensity when learning a new language.',
+  freeSentence: getDefaultFreeSentence(),
   freeListening: false,
   freeRecResult: null,
   shadowListening: false,
@@ -704,14 +716,16 @@ function renderSlang() {
 }
 
 function ensureListenPool() {
+  const lang = getActiveLang();
   let pool = store.getAllVocab().filter((w) => w.exampleEn);
   if (ui.listenFilter === 'ielts') pool = pool.filter((w) => w.category === 'ielts');
   else if (ui.listenFilter === 'daily') pool = pool.filter((w) => w.category === 'daily');
   else if (ui.listenFilter === 'mistakes') pool = pool.filter((w) => store.state.mistakes.includes(w.id));
 
-  if (!ui.listenPool.length || ui.listenPool._filter !== ui.listenFilter) {
+  if (!ui.listenPool.length || ui.listenPool._filter !== ui.listenFilter || ui.listenPool._lang !== lang) {
     ui.listenPool = pool;
     ui.listenPool._filter = ui.listenFilter;
+    ui.listenPool._lang = lang;
     ui.listenIndex = 0;
   }
   if (!ui.listenPool.length) return null;
@@ -719,13 +733,37 @@ function ensureListenPool() {
   return ui.listenPool[ui.listenIndex];
 }
 
+function stripDiacritics(s) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 function compareTextWords(target, input) {
-  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const lang = getActiveLang();
+  if (lang === 'ja') {
+    const cleanJa = (s) => String(s || '').replace(/[\s。、，．,.!?！？「」『』（）()・〜ー]/g, '');
+    const tChars = Array.from(cleanJa(target));
+    const iStr = cleanJa(input);
+    let matches = 0;
+    const html = tChars.map((ch) => {
+      const ok = iStr.includes(ch);
+      if (ok) matches += 1;
+      return `<span class="${ok ? 'diff-ok' : 'diff-miss'}">${escapeHtml(ch)}</span>`;
+    }).join('');
+    const score = tChars.length ? Math.round((matches / tChars.length) * 100) : 0;
+    return { html, score };
+  }
+
+  const norm = (s) => String(s || '')
+    .toLowerCase()
+    .replace(/[^a-zA-ZÀ-ÖØ-öø-ÿ0-9'\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
   const tWords = norm(target);
-  const iWords = norm(input);
+  const iWords = norm(input).map(stripDiacritics);
   let matches = 0;
   const html = tWords.map((tw, idx) => {
-    const ok = iWords[idx] === tw || iWords.includes(tw);
+    const baseTw = stripDiacritics(tw);
+    const ok = iWords[idx] === baseTw || iWords.includes(baseTw);
     if (ok) matches += 1;
     return `<span class="${ok ? 'diff-ok' : 'diff-miss'}">${escapeHtml(tw)}</span>`;
   }).join(' ');
@@ -751,7 +789,7 @@ function renderListening() {
     contentEl.innerHTML = `
       ${topControls}
       <div class="card">
-        <textarea class="textarea" id="free-sentence-input" rows="5" style="border:none;padding:4px 2px;font-size:16px;line-height:1.65;resize:none;" placeholder="输入任意英文句子，或点下方「语音识别」直接开口说...">${escapeHtml(ui.freeSentence)}</textarea>
+        <textarea class="textarea" id="free-sentence-input" rows="5" style="border:none;padding:4px 2px;font-size:16px;line-height:1.65;resize:none;" placeholder="输入任意外语句子，或点下方「语音识别」直接开口说...">${escapeHtml(ui.freeSentence)}</textarea>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
           <div style="display:flex;gap:10px;flex:1;">
             <button class="btn btn-primary" style="flex:1;" data-action="free-speak">${speakerSvg}<span>朗读</span></button>
@@ -794,7 +832,7 @@ function renderListening() {
       </div>
       ${ui.listenHint ? `<div class="detail-section" style="margin:0 0 14px;"><div style="font-size:14px;font-weight:600;">${escapeHtml(item.exampleZh)}</div></div>` : ''}
       <form id="dictation-form">
-        <textarea class="textarea" id="dictation-input" rows="3" ${ui.listenResult ? 'readonly' : ''} placeholder="输入听到的英文句子...">${escapeHtml(ui.listenResult ? ui.listenResult.typed : '')}</textarea>
+        <textarea class="textarea" id="dictation-input" rows="3" ${ui.listenResult ? 'readonly' : ''} placeholder="输入听到的句子...">${escapeHtml(ui.listenResult ? ui.listenResult.typed : '')}</textarea>
         <div style="margin-top:10px;">
           <button class="btn ${ui.listenResult ? 'btn-primary' : 'btn-soft'} btn-block" type="submit">${ui.listenResult ? '下一句' : '核对'}</button>
         </div>
@@ -810,19 +848,27 @@ function renderListening() {
   `;
 }
 
-// Match multi-word slang/idioms FIRST (longest-first), then individual clickable words
-const SLANG_PATTERNS = BUILTIN_SLANG.map((s) => {
-  const baseExpr = s.expr.split(/\s*\/\s*|\s*\(/)[0].trim();
-  return { id: s.id, expr: baseExpr, re: new RegExp(`\\b${baseExpr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi') };
-}).filter((p) => p.expr.length >= 4).sort((a, b) => b.expr.length - a.expr.length);
+function getSlangPatterns() {
+  const lang = getActiveLang();
+  return getActiveSlang()
+    .map((s) => {
+      const baseExpr = s.expr.split(/\s*\/\s*|\s*\(/)[0].trim();
+      const escaped = baseExpr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = lang === 'ja' ? new RegExp(escaped, 'g') : new RegExp(`(?:^|(?<=[^A-Za-zÀ-ÖØ-öø-ÿ]))${escaped}(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ])`, 'gi');
+      return { id: s.id, expr: baseExpr, re };
+    })
+    .filter((p) => (lang === 'ja' ? p.expr.length >= 2 : p.expr.length >= 4))
+    .sort((a, b) => b.expr.length - a.expr.length);
+}
 
 function findArticleSlangs(art) {
   const full = art.paragraphs.map((p) => p.en).join(' ');
   const found = [];
-  for (const p of SLANG_PATTERNS) {
+  const activeSlangs = getActiveSlang();
+  for (const p of getSlangPatterns()) {
     p.re.lastIndex = 0;
     if (p.re.test(full)) {
-      const obj = BUILTIN_SLANG.find((s) => s.id === p.id);
+      const obj = activeSlangs.find((s) => s.id === p.id);
       if (obj && !found.some((x) => x.id === obj.id)) found.push(obj);
     }
   }
@@ -830,8 +876,32 @@ function findArticleSlangs(art) {
 }
 
 function tokenizeWordsOnly(segment) {
-  return segment.replace(/([A-Za-z’'-]+)/g, (token) => {
-    const clean = token.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
+  const lang = getActiveLang();
+  if (lang === 'ja') {
+    // Highlight known Japanese vocab longest-first, then make 2+ char Kanji/Katakana compounds clickable
+    const jaVocab = [...store.getAllVocab()].sort((a, b) => b.word.length - a.word.length);
+    const holders = [];
+    let work = segment;
+    for (const v of jaVocab) {
+      if (v.word.length < 2 || !work.includes(v.word)) continue;
+      const escaped = v.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      work = work.replace(new RegExp(escaped, 'g'), (m) => {
+        const idx = holders.length;
+        holders.push(`<span class="clickable-word known-vocab" data-action="lookup-word" data-word="${escapeHtml(m)}">${escapeHtml(m)}</span>`);
+        return `@@JAV_${idx}@@`;
+      });
+    }
+    return work.split(/(@@JAV_\d+@@)/g).map((part) => {
+      const m = part.match(/^@@JAV_(\d+)@@$/);
+      if (m) return holders[Number(m[1])];
+      return escapeHtml(part).replace(/([\u4e00-\u9faf\u30a0-\u30ffー]{2,})/g, (tok) =>
+        `<span class="clickable-word" data-action="lookup-word" data-word="${tok}">${tok}</span>`
+      );
+    }).join('');
+  }
+
+  return segment.replace(/([A-Za-zÀ-ÖØ-öø-ÿ’'-]+)/g, (token) => {
+    const clean = token.replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ]+|[^A-Za-zÀ-ÖØ-öø-ÿ]+$/g, '');
     if (!clean) return escapeHtml(token);
     const known = store.findWordByText(clean);
     return `<span class="${known ? 'clickable-word known-vocab' : 'clickable-word'}" data-action="lookup-word" data-word="${escapeHtml(clean)}">${escapeHtml(token)}</span>`;
@@ -841,11 +911,11 @@ function tokenizeWordsOnly(segment) {
 function tokenizeParagraph(text) {
   const placeholders = [];
   let work = text;
-  for (const p of SLANG_PATTERNS) {
+  for (const p of getSlangPatterns()) {
     p.re.lastIndex = 0;
     work = work.replace(p.re, (match) => {
       const idx = placeholders.length;
-      placeholders.push(`<span class="clickable-slang" data-action="lookup-slang" data-id="${p.id}" title="点击查看地道俚语解析">${escapeHtml(match)}</span>`);
+      placeholders.push(`<span class="clickable-slang" data-action="lookup-slang" data-id="${p.id}" title="点击查看地道表达解析">${escapeHtml(match)}</span>`);
       return `@@SLANG_${idx}@@`;
     });
   }
@@ -1111,14 +1181,16 @@ async function openWordLookupModal(rawWord, contextText = '') {
       ${found.exampleEn ? `<div class="detail-section"><div class="detail-label">例句</div><div style="font-size:14px;">${escapeHtml(found.exampleEn)}</div><div style="font-size:13px;color:var(--text-muted);margin-top:4px;">${escapeHtml(found.exampleZh || '')}</div></div>` : ''}
     `);
   } else {
+    const lang = getActiveLang();
     openModal(`查词：${rawWord}`, `
       <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
         <button class="btn btn-sm btn-soft" data-action="speak-word" data-text="${escapeHtml(rawWord)}">再听发音</button>
         <button class="btn btn-sm btn-primary" data-action="qwen-word" data-word="${escapeHtml(rawWord)}" data-context="${escapeHtml(contextText)}">AI 语境精讲</button>
       </div>
-      <div id="online-dict-box" class="detail-section" style="margin-bottom:12px;font-size:13.5px;color:var(--text-muted);">正在联网查询英文词典释义...</div>
+      <div id="online-dict-box" class="detail-section" style="margin-bottom:12px;font-size:13.5px;color:var(--text-muted);">${lang === 'en' ? '正在联网查询英文词典释义...' : '点击上方「AI 语境精讲」查看详细词义与语法用法，或直接保存到下方生词本。'}</div>
       ${renderAddWordFormHtml(rawWord)}
     `);
+    if (lang !== 'en') return;
     const dict = await lookupWordOnline(rawWord);
     const box = document.getElementById('online-dict-box');
     if (!box) return;
@@ -1140,23 +1212,25 @@ async function openWordLookupModal(rawWord, contextText = '') {
 }
 
 function renderAddWordFormHtml(prefillWord = '') {
+  const lang = getActiveLang();
+  const examLbl = lang === 'ja' ? 'JLPT' : lang === 'es' ? 'DELE' : '雅思';
   return `
     <form id="add-word-form">
-      <div class="form-group"><label>英文单词 *</label><input class="text-input" name="word" required value="${escapeHtml(prefillWord)}" placeholder="例如：eloquent" /></div>
+      <div class="form-group"><label>词条 *</label><input class="text-input" name="word" required value="${escapeHtml(prefillWord)}" placeholder="${lang === 'ja' ? '例如：持続可能' : lang === 'es' ? '例如：sostenible' : '例如：eloquent'}" /></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;">
-        <div class="form-group"><label>词性</label><input class="text-input" name="pos" placeholder="例如：adj." /></div>
+        <div class="form-group"><label>词性</label><input class="text-input" name="pos" placeholder="例如：n. / adj." /></div>
         <div class="form-group">
           <label>分类</label>
           <input type="hidden" name="category" value="ielts" />
           <div class="pill-group" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
-            <button type="button" class="pill active" data-action="form-cat" data-val="ielts">雅思</button>
+            <button type="button" class="pill active" data-action="form-cat" data-val="ielts">${examLbl}</button>
             <button type="button" class="pill" data-action="form-cat" data-val="daily">日常</button>
           </div>
         </div>
       </div>
-      <div class="form-group"><label>中文释义 *</label><input class="text-input" name="meaningZh" required placeholder="例如：雄辩的，有口才的" /></div>
+      <div class="form-group"><label>中文释义 *</label><input class="text-input" name="meaningZh" required placeholder="输入中文含义" /></div>
       <div class="form-group"><label>词根词缀 / 助记</label><input class="text-input" name="root" placeholder="可选" /></div>
-      <div class="form-group"><label>英文例句</label><input class="text-input" name="exampleEn" placeholder="可选" /></div>
+      <div class="form-group"><label>外语例句</label><input class="text-input" name="exampleEn" placeholder="可选" /></div>
       <div class="form-group"><label>例句中文翻译</label><input class="text-input" name="exampleZh" placeholder="可选" /></div>
       <button class="btn btn-primary btn-block" type="submit">保存到生词本</button>
     </form>
@@ -1254,12 +1328,14 @@ function renderWordbook() {
     return;
   }
 
+  const activeWbCount = store.getActiveWordbookIds().length;
+  const activeMistakeCount = store.getActiveMistakeIds().length;
   contentEl.innerHTML = `
     ${scopeBar}
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
       <input class="text-input" id="wb-search-input" value="${escapeHtml(ui.wordbookSearch)}" placeholder="搜索单词或释义" />
-      ${scope === 'saved' && store.state.wordbook.length > 0 ? `<button class="btn btn-sm btn-primary" data-action="study-wordbook">复习</button>` : ''}
-      ${scope === 'saved' && store.state.mistakes.length > 0 ? `<button class="btn btn-sm" data-action="study-mistakes">错题 ${store.state.mistakes.length}</button>` : ''}
+      ${scope === 'saved' && activeWbCount > 0 ? `<button class="btn btn-sm btn-primary" data-action="study-wordbook">复习</button>` : ''}
+      ${scope === 'saved' && activeMistakeCount > 0 ? `<button class="btn btn-sm" data-action="study-mistakes">错题 ${activeMistakeCount}</button>` : ''}
       <button class="btn btn-sm btn-soft" data-action="open-add-word">＋ 添加</button>
     </div>
     <div id="wb-results-host">${buildWordbookListHtml(scope)}</div>
@@ -1542,8 +1618,9 @@ document.addEventListener('click', async (e) => {
     const txt = (document.getElementById('free-sentence-input')?.value ?? ui.freeSentence).trim();
     if (!txt) { showToast('请先输入一句英文'); return; }
     ui.freeSentence = txt;
+    const targetLangName = getActiveLang() === 'ja' ? '日语' : getActiveLang() === 'es' ? '西班牙语' : '英文';
     setTab('ai');
-    sendGeminiMessage(`请帮我润色并地道升级这句英文（指出语法或搭配问题，并给出更自然的表达）：\n"${txt}"`);
+    sendGeminiMessage(`请帮我润色并地道升级这句${targetLangName}（指出语法或搭配问题，并给出更自然的母语表达）：\n"${txt}"`);
   } else if (action === 'ai-new-chat') {
     ui.aiMessages = [];
     saveAiChat([]);
@@ -1749,7 +1826,7 @@ document.addEventListener('click', async (e) => {
   else if (action === 'ai-setup-guide') openQwenSetupGuide();
   else if (action === 'speak-ai-msg') {
     const msg = ui.aiMessages[Number(el.dataset.idx)];
-    if (msg) { const eng = msg.content.split(/💡|表达点评|地道小贴士|实用表达|职场加分/)[0].trim(); speak(eng || msg.content); }
+    if (msg) { const targetPart = extractTargetSpeechFromAi(msg.content); speak(targetPart || msg.content); }
   } else if (action === 'ai-voice-input') {
     if (ui.aiVoiceListening && ui.activeRecognition) { ui.activeRecognition.stop(); ui.aiVoiceListening = false; render(); return; }
     ui.aiVoiceListening = true; render();
@@ -1867,8 +1944,8 @@ async function sendGeminiMessage(text) {
     saveAiChat(ui.aiMessages);
     store.logAiPractice();
     if (store.state.settings.autoSpeak) {
-      const eng = reply.split(/💡|表达点评|地道小贴士|实用表达|小贴士/)[0].trim();
-      if (eng) speak(eng);
+      const targetPart = extractTargetSpeechFromAi(reply);
+      if (targetPart) speak(targetPart);
     }
   } catch (err) {
     ui.aiMessages.push({ role: 'assistant', content: `连接失败：${err.message}\n\n请点击右上角设置按钮检查 API Key 与模型配置。` });
@@ -2164,11 +2241,26 @@ function endWechatHold(forceCancel = false) {
   }
 }
 
+document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('#wechat-hold-btn') || holdVoiceSession) {
+    e.preventDefault();
+  }
+});
+
+document.addEventListener('touchmove', (e) => {
+  if (holdVoiceSession) {
+    e.preventDefault();
+  }
+}, { passive: false });
+
 document.addEventListener('pointerdown', (e) => {
   if (ui.tab !== 'ai' || ui.aiBusy) return;
   const holdBtn = e.target.closest('#wechat-hold-btn');
   if (holdBtn) {
     e.preventDefault();
+    if (typeof holdBtn.setPointerCapture === 'function') {
+      try { holdBtn.setPointerCapture(e.pointerId); } catch {}
+    }
     beginWechatHold(e.clientY);
     return;
   }
