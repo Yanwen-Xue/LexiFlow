@@ -175,7 +175,7 @@ export async function askAi({ messages, settings, temperature = 0.7, maxTokens =
   const model = (settings.cloudModel || pInfo.defaultModel).trim();
 
   if (!apiKey) {
-    throw new Error(`尚未填写 ${pInfo.name} 的 API Key，请前往「我的 → AI 配置」填写并保存。`);
+    throw new Error(`尚未填写 ${pInfo.name} 的 API Key，请点击右上角设置 → AI 模型配置填写并保存。`);
   }
 
   const endpoint = buildChatEndpoint(baseUrl);

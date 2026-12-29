@@ -193,7 +193,7 @@ class Store {
    * MaiMemo (墨墨背单词) style Ebbinghaus forgetting-curve SRS
    * quality: 0 (忘记 - 立即回炉重背), 1 (模糊 - 本轮巩固+短期复习), 2 (认识 - 按遗忘曲线拉长间隔)
    */
-  reviewWord(wordId, quality) {
+  reviewWord(wordId, quality, { undoPrevious = false } = {}) {
     const MAIMEMO_STEPS = [1, 2, 4, 7, 15, 30, 60, 120];
     const today = getTodayKey();
     const prev = this.state.progress[wordId] || {
@@ -253,8 +253,12 @@ class Store {
     };
 
     const log = this.ensureTodayLog();
-    log.reviewed += 1;
-    if (quality >= 2) log.correct += 1;
+    if (undoPrevious) {
+      if (log.correct > 0) log.correct -= 1;
+    } else {
+      log.reviewed += 1;
+      if (quality >= 2) log.correct += 1;
+    }
 
     this.save();
     return this.state.progress[wordId];

@@ -70,6 +70,7 @@ const ui = {
   aiStatus: { checked: false, connected: false, models: [], qwenModels: [], error: '' },
   aiScenarioId: store.state.settings.track === 'daily' ? 'daily-cafe' : 'ielts-speaking',
   aiMessages: loadSavedAiChat(),
+  aiInputDraft: '',
   aiBusy: false,
   aiVoiceListening: false,
   aiWritingInput: '',
@@ -566,6 +567,7 @@ function renderVocab() {
         ${ui.spellingFeedback ? `
           <div class="detail-section" style="margin-top:14px;">
             <div style="font-weight:700;color:${ui.spellingFeedback.ok ? 'var(--success)' : 'var(--danger)'};">${ui.spellingFeedback.ok ? '拼写正确' : `正确拼写：${escapeHtml(word.word)}`}</div>
+            ${!ui.spellingFeedback.ok && ui.spellingFeedback.typed ? `<div style="font-size:13px;color:var(--text-muted);margin-top:4px;">你输入的是：${escapeHtml(ui.spellingFeedback.typed)}</div>` : ''}
             <div style="margin-top:10px;"><button class="btn btn-primary btn-sm" data-action="vocab-next">下一个</button></div>
           </div>
         ` : ''}
@@ -1005,7 +1007,7 @@ function renderAiTutor() {
     </div>
     <div class="gemini-composer-dock">
       <form class="gemini-composer" id="ai-chat-form">
-        <input class="gemini-input" id="ai-chat-input" placeholder="问我任何英语问题，或直接开口说..." autocomplete="off" ${ui.aiBusy ? 'disabled' : ''} />
+        <input class="gemini-input" id="ai-chat-input" value="${escapeHtml(ui.aiInputDraft)}" placeholder="问我任何英语问题，或直接开口说..." autocomplete="off" ${ui.aiBusy ? 'disabled' : ''} />
         ${isRecognitionSupported() ? `<button class="composer-circle ${ui.aiVoiceListening ? 'recording' : ''}" type="button" data-action="ai-voice-input" title="语音输入" ${ui.aiBusy ? 'disabled' : ''}>${micIco}</button>` : ''}
         <button class="composer-circle composer-send" type="submit" title="发送" ${ui.aiBusy ? 'disabled' : ''}>${sendIco}</button>
       </form>
@@ -1333,6 +1335,33 @@ function render() {
   }
 }
 
+function pushRequeue(wordId, wait) {
+  const existing = ui.requeue.find((r) => r.id === wordId);
+  if (existing) existing.wait = Math.min(existing.wait, wait);
+  else ui.requeue.push({ id: wordId, wait });
+}
+
+function playArticleSequentially(art, startIdx = 0) {
+  if (!ui.isPlayingArticle || ui.activeArticleId !== art.id) return;
+  if (startIdx >= art.paragraphs.length) {
+    ui.isPlayingArticle = false;
+    ui.speakingParaIdx = -1;
+    if (ui.tab === 'reading') render();
+    return;
+  }
+  ui.speakingParaIdx = startIdx;
+  if (ui.tab === 'reading') {
+    render();
+    const activeEl = document.querySelectorAll('.reader-paragraph')[startIdx];
+    if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  speak(art.paragraphs[startIdx].en, () => {
+    if (ui.isPlayingArticle && ui.activeArticleId === art.id && ui.speakingParaIdx === startIdx) {
+      playArticleSequentially(art, startIdx + 1);
+    }
+  });
+}
+
 document.addEventListener('click', async (e) => {
   const trackBtn = e.target.closest('[data-track]');
   if (trackBtn) { setGlobalTrack(trackBtn.dataset.track); return; }
@@ -1465,8 +1494,8 @@ document.addEventListener('click', async (e) => {
     const word = getCurrentVocabWord();
     if (word) {
       store.reviewWord(word.id, q);
-      if (q === 0) ui.requeue.push({ id: word.id, wait: 3 });
-      else if (q === 1) ui.requeue.push({ id: word.id, wait: 5 });
+      if (q === 0) pushRequeue(word.id, 3);
+      else if (q === 1) pushRequeue(word.id, 5);
       if (action === 'mm-rate') {
         ui.cardFlipped = true;
         ui.lastRatedQuality = q;
@@ -1479,8 +1508,8 @@ document.addEventListener('click', async (e) => {
   } else if (action === 'mm-oops') {
     const word = getCurrentVocabWord();
     if (word) {
-      store.reviewWord(word.id, 0);
-      ui.requeue.push({ id: word.id, wait: 3 });
+      store.reviewWord(word.id, 0, { undoPrevious: true });
+      pushRequeue(word.id, 3);
       advanceVocabWord(word.id);
       render();
     }
@@ -1493,35 +1522,22 @@ document.addEventListener('click', async (e) => {
     speak(word.word);
     render();
   } else if (action === 'vocab-next') { advanceVocabWord(ui.currentWordId); render(); }
-  else if (action === 'toggle-wordbook') { showToast(store.toggleWordbook(el.dataset.id) ? '已收藏到生词本' : '已从生词本移除'); render(); }
-  else if (action === 'toggle-wordbook-modal') {
+  else if (action === 'toggle-wordbook') {
     const added = store.toggleWordbook(el.dataset.id);
-    el.textContent = added ? '★ 已在生词本' : '☆ 加入生词本';
+    if (ui.tab !== 'vocab') showToast(added ? '已收藏到生词本' : '已从生词本移除');
+    render();
+  } else if (action === 'toggle-wordbook-modal') {
+    const added = store.toggleWordbook(el.dataset.id);
+    el.textContent = added ? '已在生词本' : '加入生词本';
     el.classList.toggle('btn-primary', added);
-    showToast(added ? '已收藏到生词本' : '已从生词本移除');
     syncHeaderAndTheme();
-  } else if (action === 'listen-mode') { ui.listenMode = el.dataset.val; ui.listenResult = null; ui.shadowResult = null; render(); }
+  } else if (action === 'listen-mode') { ui.listenMode = el.dataset.val; ui.listenResult = null; render(); }
   else if (action === 'listen-toggle-hint') { ui.listenHint = !ui.listenHint; render(); }
   else if (action === 'listen-next') {
     ui.listenIndex = (ui.listenIndex + 1) % Math.max(1, ui.listenPool.length);
-    ui.listenHint = false; ui.listenResult = null; ui.shadowResult = null; render();
+    ui.listenHint = false; ui.listenResult = null; render();
     const nextItem = ensureListenPool();
-    if (nextItem) speak(ui.listenMode === 'word' ? nextItem.word : nextItem.exampleEn);
-  } else if (action === 'listen-shuffle') {
-    ui.listenPool = [...ui.listenPool].sort(() => Math.random() - 0.5);
-    ui.listenPool._filter = ui.listenFilter;
-    ui.listenIndex = 0; ui.listenHint = false; ui.listenResult = null; ui.shadowResult = null; render();
-  } else if (action === 'shadow-start') {
-    if (ui.shadowListening && ui.activeRecognition) { ui.activeRecognition.stop(); ui.shadowListening = false; render(); return; }
-    const item = ensureListenPool();
-    if (!item) return;
-    ui.shadowListening = true; ui.shadowResult = null; render();
-    ui.activeRecognition = startRecognition({
-      accent: store.state.settings.accent,
-      onResult: ({ transcript }) => { const cmp = compareTextWords(item.exampleEn, transcript); ui.shadowResult = { transcript, ...cmp }; store.logListening(cmp.score >= 70, item.id); render(); },
-      onError: (msg) => showToast(msg),
-      onEnd: () => { ui.shadowListening = false; ui.activeRecognition = null; render(); }
-    });
+    if (nextItem) speak(nextItem.exampleEn);
   } else if (action === 'reading-filter') {
     ui.readingFilter = el.dataset.val;
     if (ui.readingFilter === 'online' && !ui.onlineArticles.length && !ui.onlineLoading) loadLiveArticles(false);
@@ -1550,7 +1566,7 @@ document.addEventListener('click', async (e) => {
   }
   else if (action === 'speak-para') {
     const idx = Number(el.dataset.idx);
-    if (ui.speakingParaIdx === idx) {
+    if (ui.speakingParaIdx === idx && !ui.isPlayingArticle) {
       stopSpeaking();
       ui.speakingParaIdx = -1;
       render();
@@ -1560,7 +1576,7 @@ document.addEventListener('click', async (e) => {
     ui.speakingParaIdx = idx;
     render();
     speak(el.dataset.text, () => {
-      if (ui.speakingParaIdx === idx) {
+      if (ui.speakingParaIdx === idx && !ui.isPlayingArticle) {
         ui.speakingParaIdx = -1;
         if (ui.tab === 'reading') render();
       }
@@ -1568,34 +1584,31 @@ document.addEventListener('click', async (e) => {
   }
   else if (action === 'open-article') { ui.activeArticleId = el.dataset.id; ui.speakingParaIdx = -1; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (action === 'reading-back') { stopSpeaking(); ui.isPlayingArticle = false; ui.speakingParaIdx = -1; ui.activeArticleId = null; render(); }
-  else if (action === 'reader-font') { store.updateSettings({ readerFontSize: el.dataset.val }); render(); }
   else if (action === 'reading-toggle-zh') { ui.showZhInReader = !ui.showZhInReader; render(); }
   else if (action === 'reading-play-all') {
-    if (ui.isPlayingArticle) { stopSpeaking(); ui.isPlayingArticle = false; render(); return; }
+    if (ui.isPlayingArticle) { stopSpeaking(); ui.isPlayingArticle = false; ui.speakingParaIdx = -1; render(); return; }
     const art = getAllArticles().find((a) => a.id === ui.activeArticleId);
     if (!art) return;
-    ui.isPlayingArticle = true; render();
-    const onDone = () => { ui.isPlayingArticle = false; render(); };
+    ui.isPlayingArticle = true;
     if (art.isOnline || art.id.startsWith('ielts-')) {
-      speak(art.paragraphs.map((p) => p.en).join(' '), onDone);
+      playArticleSequentially(art, 0);
     } else {
+      render();
       const audioUrl = `./audio/articles/${art.id}.mp3`;
       playAudioFile(audioUrl, {
         rate: store.state.settings.rate,
-        onEnd: onDone,
-        onFail: () => speak(art.paragraphs.map((p) => p.en).join(' '), onDone)
+        onEnd: () => { ui.isPlayingArticle = false; ui.speakingParaIdx = -1; render(); },
+        onFail: () => playArticleSequentially(art, 0)
       });
     }
-  } else if (action === 'reading-mark-done') { store.logArticleRead(el.dataset.id); showToast('阅读打卡成功！'); render(); }
+  } else if (action === 'reading-mark-done') { store.logArticleRead(el.dataset.id); showToast('阅读打卡成功'); render(); }
   else if (action === 'article-quiz') { ui.articleQuizAnswers[el.dataset.key] = Number(el.dataset.idx); render(); }
   else if (action === 'lookup-word') {
     const paraText = el.closest('.reader-paragraph')?.querySelector('.reader-en')?.textContent || '';
     openWordLookupModal(el.dataset.word, paraText);
   }
-  else if (action === 'ai-subtab') { ui.aiSubTab = el.dataset.val; render(); }
-  else if (action === 'ai-check-status') refreshQwenStatus(true, true);
   else if (action === 'ai-live-test') {
-    const pid = document.getElementById('set-ai-provider')?.value || store.state.settings.aiProvider || 'deepseek';
+    const pid = store.state.settings.aiProvider || 'deepseek';
     const patch = { aiProvider: pid };
     if (pid === 'ollama') {
       const u = document.getElementById('set-ollama-url')?.value.trim();
@@ -1612,11 +1625,10 @@ document.addEventListener('click', async (e) => {
       if (u) patch.cloudBaseUrl = u;
     }
     store.updateSettings(patch);
-    showToast('正在实测连接，请稍候...');
+    showToast('正在测试连接...');
     await refreshQwenStatus(true, true);
   }
   else if (action === 'ai-setup-guide') openQwenSetupGuide();
-  else if (action === 'ai-reset-chat') { resetAiScenario(ui.aiScenarioId); render(); }
   else if (action === 'speak-ai-msg') {
     const msg = ui.aiMessages[Number(el.dataset.idx)];
     if (msg) { const eng = msg.content.split(/💡|表达点评|地道小贴士|实用表达|职场加分/)[0].trim(); speak(eng || msg.content); }
@@ -1625,19 +1637,23 @@ document.addEventListener('click', async (e) => {
     ui.aiVoiceListening = true; render();
     ui.activeRecognition = startRecognition({
       accent: store.state.settings.accent,
-      onResult: ({ transcript }) => { const inputEl = document.getElementById('ai-chat-input'); if (inputEl) inputEl.value = transcript; },
+      onResult: ({ transcript }) => {
+        ui.aiInputDraft = ui.aiInputDraft ? `${ui.aiInputDraft.trim()} ${transcript}` : transcript;
+      },
       onError: (msg) => showToast(msg),
-      onEnd: () => { ui.aiVoiceListening = false; ui.activeRecognition = null; const curVal = document.getElementById('ai-chat-input')?.value || ''; render(); const inputEl = document.getElementById('ai-chat-input'); if (inputEl && curVal) inputEl.value = curVal; }
+      onEnd: () => {
+        ui.aiVoiceListening = false;
+        ui.activeRecognition = null;
+        render();
+        const inputEl = document.getElementById('ai-chat-input');
+        if (inputEl && ui.aiInputDraft) {
+          inputEl.focus();
+          inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+        }
+      }
     });
-  } else if (action === 'ai-gen-from-wordbook') {
-    const words = store.state.wordbook.slice(0, 8).map((id) => store.getWordById(id)?.word).filter(Boolean);
-    const topic = words.length ? `请自然融入以下单词：${words.join(', ')}` : '请融入几个雅思高频学术词汇（如 sustainable, mitigate, resilient, pragmatic）';
-    ui.aiGenTopic = topic;
-    await runAiArticleGenerator(topic);
-  } else if (action === 'root-kind') { ui.rootKind = el.dataset.val; render(); }
-  else if (action === 'reading-ai-new') { ui.aiSubTab = 'generator'; setTab('ai'); }
+  }
   else if (action === 'wb-load-more') { ui.wordbookLimit += 60; renderWordbook(); }
-  else if (action === 'slang-tag') { ui.slangTag = el.dataset.val; render(); }
   else if (action === 'save-slang-to-wb') {
     const s = BUILTIN_SLANG.find((x) => x.id === el.dataset.id);
     if (s) {
@@ -1651,12 +1667,11 @@ document.addEventListener('click', async (e) => {
         exampleEn: s.exampleEn,
         exampleZh: s.exampleZh
       });
-      showToast(`已将俚语「${s.expr}」加入生词本！`);
+      showToast(`已将「${s.expr}」加入生词本`);
     }
   } else if (action === 'wb-scope') { ui.wordbookScope = el.dataset.val; ui.wordbookLimit = 50; render(); }
   else if (action === 'study-wordbook') { ui.vocabFilter = 'wordbook'; ui.currentWordId = null; setTab('vocab'); }
   else if (action === 'open-add-word') openModal('添加自定义单词', renderAddWordFormHtml(''));
-  else if (action === 'open-bulk-import') openBulkImportModal();
   else if (action === 'delete-custom') {
     const id = el.dataset.id;
     openConfirmModal({
@@ -1780,35 +1795,11 @@ document.addEventListener('submit', async (e) => {
   } else if (e.target.id === 'ai-chat-form') {
     e.preventDefault();
     const inputEl = document.getElementById('ai-chat-input');
-    const text = inputEl?.value.trim();
+    const text = (inputEl?.value ?? ui.aiInputDraft).trim();
     if (!text || ui.aiBusy) return;
+    ui.aiInputDraft = '';
     if (inputEl) inputEl.value = '';
     await sendGeminiMessage(text);
-  } else if (e.target.id === 'ai-writing-form') {
-    e.preventDefault();
-    const text = document.getElementById('ai-writing-input')?.value.trim() || '';
-    if (!text || ui.aiBusy) return;
-    ui.aiWritingInput = text; ui.aiBusy = true; ui.aiWritingResult = ''; render();
-    try {
-      const reply = await askAi({
-        settings: store.state.settings,
-        messages: [
-          { role: 'system', content: '你是资深雅思写作考官。请对用户的英文内容进行专业批改，按以下结构输出：\n1. 预估雅思分数与整体评价\n2. 逐句语法与搭配修正\n3. 高分词汇与句型升级建议（Band 7.5+）\n4. 润色后的地道版本' },
-          { role: 'user', content: text }
-        ],
-        temperature: 0.5
-      });
-      ui.aiWritingResult = reply; store.logAiPractice();
-    } catch (err) {
-      ui.aiWritingResult = `❌ 批改失败：${err.message}\n\n请前往「数据与设置」配置豆包 / Gemini / 本地 Ollama。`;
-    } finally {
-      ui.aiBusy = false; render();
-    }
-  } else if (e.target.id === 'ai-gen-form') {
-    e.preventDefault();
-    const topic = document.getElementById('ai-gen-topic')?.value.trim() || 'Sustainable urban life';
-    ui.aiGenTopic = topic;
-    await runAiArticleGenerator(topic);
   }
 });
 
@@ -1817,6 +1808,8 @@ document.addEventListener('input', (e) => {
     ui.wordbookSearch = e.target.value; renderWordbook();
     const el = document.getElementById('wb-search-input');
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  } else if (e.target.id === 'ai-chat-input') {
+    ui.aiInputDraft = e.target.value;
   } else if (e.target.id === 'free-sentence-input') {
     ui.freeSentence = e.target.value;
   } else if (e.target.id === 'root-search-input') {
@@ -1835,57 +1828,29 @@ document.addEventListener('input', (e) => {
     store.updateSettings({ cloudModel: e.target.value.trim() });
   } else if (e.target.id === 'set-cloud-url') {
     store.updateSettings({ cloudBaseUrl: e.target.value.trim() });
+  } else if (e.target.id === 'set-ollama-url') {
+    store.updateSettings({ ollamaUrl: e.target.value.trim() || 'http://127.0.0.1:11434' });
+  } else if (e.target.id === 'set-qwen-model') {
+    store.updateSettings({ qwenModel: e.target.value.trim() || 'qwen2.5:7b' });
   }
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'lang-switcher') {
-    if (e.target.value !== 'en') {
-      const name = e.target.value === 'ja' ? '日语 (日本語)' : '西班牙语 (Español)';
-      showToast(`${name} 语言包已预留架构，后续随时为你一键扩展！当前保持英语模式。`);
-      e.target.value = 'en';
-    }
-    return;
-  }
-  if (e.target.id === 'listen-rate-select') { store.updateSettings({ rate: Number(e.target.value) }); showToast(`朗读语速已设为 ${e.target.value}x`); }
-  else if (e.target.id === 'listen-filter-select') { ui.listenFilter = e.target.value; ui.listenPool = []; ui.listenResult = null; render(); }
-  else if (e.target.id === 'ai-scenario-select') { resetAiScenario(e.target.value); render(); }
-  else if (e.target.id === 'ai-provider-quick-select' || e.target.id === 'set-ai-provider') {
-    const pid = e.target.value;
-    const info = AI_PROVIDERS[pid] || AI_PROVIDERS.deepseek;
-    const patch = { aiProvider: pid };
-    if (pid !== 'ollama') {
-      patch.cloudBaseUrl = info.baseUrl;
-      patch.cloudModel = info.defaultModel;
-      patch.cloudApiKey = getProviderKey(store.state.settings, pid);
-    }
-    store.updateSettings(patch);
-    showToast(`已切换 AI：${info.name}`);
-    refreshQwenStatus(false, false);
-    render();
-  }
-  else if (e.target.id === 'set-cloud-key') {
+  if (e.target.id === 'set-cloud-key') {
     const pid = store.state.settings.aiProvider || 'deepseek';
     const k = e.target.value.trim();
     store.updateSettings({ cloudApiKey: k, apiKeys: { ...(store.state.settings.apiKeys || {}), [pid]: k } });
     refreshQwenStatus(false, false);
-  }
-  else if (e.target.id === 'set-cloud-model') store.updateSettings({ cloudModel: e.target.value.trim() });
+  } else if (e.target.id === 'set-cloud-model') store.updateSettings({ cloudModel: e.target.value.trim() });
   else if (e.target.id === 'set-cloud-url') store.updateSettings({ cloudBaseUrl: e.target.value.trim() });
   else if (e.target.id === 'set-ollama-url') store.updateSettings({ ollamaUrl: e.target.value.trim() || 'http://127.0.0.1:11434' });
   else if (e.target.id === 'set-qwen-model') store.updateSettings({ qwenModel: e.target.value.trim() || 'qwen2.5:7b' });
-  else if (e.target.id === 'set-daily-goal') { store.updateSettings({ dailyGoal: Math.max(5, Math.min(200, Number(e.target.value) || 20)) }); render(); }
-  else if (e.target.id === 'set-accent') { store.updateSettings({ accent: e.target.value }); syncHeaderAndTheme(); }
-  else if (e.target.id === 'set-rate') store.updateSettings({ rate: Number(e.target.value) });
-  else if (e.target.id === 'set-theme') { store.updateSettings({ theme: e.target.value }); syncHeaderAndTheme(); }
-  else if (e.target.id === 'set-reader-font') { store.updateSettings({ readerFontSize: e.target.value }); if (ui.tab === 'reading') render(); }
-  else if (e.target.id === 'set-auto-speak') store.updateSettings({ autoSpeak: e.target.checked });
   else if (e.target.id === 'import-file-input') {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try { store.importBackup(String(reader.result)); showToast('备份恢复成功！'); render(); }
+      try { store.importBackup(String(reader.result)); showToast('备份恢复成功'); render(); }
       catch (err) { showToast(err.message || '导入失败，请检查文件格式'); }
     };
     reader.readAsText(file);
@@ -1905,13 +1870,18 @@ document.addEventListener('keydown', (e) => {
   if (!modalBackdrop.classList.contains('hidden')) return;
   const word = getCurrentVocabWord();
   if (!word) return;
-  if (e.code === 'Space') { e.preventDefault(); if (!ui.cardFlipped) { ui.cardFlipped = true; render(); } }
-  else if (e.key.toLowerCase() === 'r') speak(word.word);
-  else if (ui.cardFlipped && ['1', '2', '3', '4'].includes(e.key)) {
-    const prevId = word.id;
-    store.reviewWord(word.id, Number(e.key) - 1);
-    advanceVocabWord(prevId);
-    render();
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!ui.cardFlipped) { ui.cardFlipped = true; render(); }
+    else if (ui.lastRatedQuality !== null) { advanceVocabWord(word.id); render(); }
+  } else if (e.key.toLowerCase() === 'r') speak(word.word);
+  else if (['1', '2', '3'].includes(e.key)) {
+    const q = Number(e.key) - 1;
+    store.reviewWord(word.id, q);
+    if (q === 0) pushRequeue(word.id, 3);
+    else if (q === 1) pushRequeue(word.id, 5);
+    if (!ui.cardFlipped) { ui.cardFlipped = true; ui.lastRatedQuality = q; render(); }
+    else { advanceVocabWord(word.id); render(); }
   }
 });
 
