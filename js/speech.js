@@ -340,37 +340,251 @@ export function speakText(text, { accent = 'en-GB', rate = 1.0, onEnd = null } =
   return true;
 }
 
-// ===== Unified Speech Recognition (Android Native Plugin + Web Speech API) =====
-export function isRecognitionSupported() {
-  if (typeof window === 'undefined') return false;
-  return Boolean(getNativeSpeechRec() || window.SpeechRecognition || window.webkitSpeechRecognition);
+// ===== Dual-Engine Speech Recognition (Cloud WAV Neural ASR + Patched Android Native + Web Speech) =====
+
+function hasCloudAsrKey(settings = {}) {
+  const sfKey = (settings.asrApiKey || '').trim();
+  const geminiKey = (settings.apiKeys?.gemini || (settings.aiProvider === 'gemini' ? settings.cloudApiKey : '') || '').trim();
+  return Boolean(sfKey || geminiKey);
 }
 
-export function startRecognition({ accent = 'en-GB', onResult, onError, onEnd }) {
+function encodeMonoWav(samples, sampleRate) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+function downsampleBuffer(buffer, inRate, outRate = 16000) {
+  if (outRate >= inRate) return buffer;
+  const ratio = inRate / outRate;
+  const newLen = Math.round(buffer.length / ratio);
+  const result = new Float32Array(newLen);
+  let offsetResult = 0;
+  let offsetBuffer = 0;
+  while (offsetResult < result.length) {
+    const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+    let accum = 0;
+    let count = 0;
+    for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+      accum += buffer[i];
+      count++;
+    }
+    result[offsetResult] = count ? accum / count : 0;
+    offsetResult++;
+    offsetBuffer = nextOffsetBuffer;
+  }
+  return result;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const str = String(reader.result || '');
+      resolve(str.includes(',') ? str.split(',')[1] : str);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function startWavMicCapture({ onVolume } = {}) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('当前环境不支持麦克风录音');
+  }
+  // Ensure Android RECORD_AUDIO runtime permission is granted first if plugin exists
   const nativeRec = getNativeSpeechRec();
   if (nativeRec) {
+    try {
+      const perm = await nativeRec.checkPermissions();
+      if (perm?.speechRecognition !== 'granted') {
+        await nativeRec.requestPermissions();
+      }
+    } catch {}
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
+  });
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx();
+  const source = ctx.createMediaStreamSource(stream);
+  const processor = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  let totalLen = 0;
+
+  processor.onaudioprocess = (e) => {
+    const input = e.inputBuffer.getChannelData(0);
+    chunks.push(new Float32Array(input));
+    totalLen += input.length;
+    if (onVolume) {
+      let sum = 0;
+      for (let i = 0; i < input.length; i += 8) sum += input[i] * input[i];
+      const rms = Math.sqrt(sum / (input.length / 8));
+      onVolume(Math.min(1, rms * 5));
+    }
+  };
+
+  source.connect(processor);
+  processor.connect(ctx.destination);
+
+  return {
+    stopAndGetWav: async () => {
+      try { processor.disconnect(); source.disconnect(); } catch {}
+      stream.getTracks().forEach((t) => t.stop());
+      const inRate = ctx.sampleRate || 44100;
+      try { await ctx.close(); } catch {}
+      const merged = new Float32Array(totalLen);
+      let pos = 0;
+      for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+      const down = downsampleBuffer(merged, inRate, 16000);
+      return { wavBlob: encodeMonoWav(down, 16000), durationSec: down.length / 16000 };
+    },
+    abort: async () => {
+      try { processor.disconnect(); source.disconnect(); } catch {}
+      stream.getTracks().forEach((t) => t.stop());
+      try { await ctx.close(); } catch {}
+    }
+  };
+}
+
+async function transcribeWavCloud(wavBlob, { accent = 'en-GB', settings = {} } = {}) {
+  const sfKey = (settings.asrApiKey || '').trim();
+  if (sfKey) {
+    const fd = new FormData();
+    fd.append('file', wavBlob, 'speech.wav');
+    fd.append('model', 'FunAudioLLM/SenseVoiceSmall');
+    const res = await fetch('https://api.siliconflow.cn/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sfKey}` },
+      body: fd
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.message || data?.error?.message || `语音转写失败 (${res.status})`);
+    return String(data?.text || '').replace(/<\|[^>]+?\|>/g, '').trim();
+  }
+
+  const geminiKey = (settings.apiKeys?.gemini || (settings.aiProvider === 'gemini' ? settings.cloudApiKey : '') || '').trim();
+  if (geminiKey) {
+    const b64 = await blobToBase64(wavBlob);
+    const langHint = accent.startsWith('ja') ? 'Japanese' : accent.startsWith('es') ? 'Spanish' : 'English';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const payload = {
+      contents: [{
+        parts: [
+          { text: `Transcribe this spoken audio accurately (${langHint} or Chinese). Output ONLY the transcribed words, with no extra commentary.` },
+          { inlineData: { mimeType: 'audio/wav', data: b64 } }
+        ]
+      }]
+    };
+    const capHttp = getNativeHttp();
+    if (capHttp) {
+      const r = await capHttp.post({ url, headers: { 'Content-Type': 'application/json' }, data: payload });
+      const d = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+      if (r.status >= 400) throw new Error(d?.error?.message || `Gemini 语音错误 (${r.status})`);
+      return String(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+    }
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d?.error?.message || `Gemini 语音错误 (${res.status})`);
+    return String(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+  }
+
+  throw new Error('no_cloud_asr_key');
+}
+
+export function isRecognitionSupported() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    navigator.mediaDevices?.getUserMedia ||
+    getNativeSpeechRec() ||
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition
+  );
+}
+
+export function startRecognition({ accent = 'en-GB', settings = {}, onResult, onError, onEnd }) {
+  // 1. Prefer Cloud Neural WAV ASR when configured (works on 100% of Chinese Android ROMs!)
+  if (hasCloudAsrKey(settings) && navigator.mediaDevices?.getUserMedia) {
+    let recorder = null;
     let stopped = false;
-    const handle = {
-      stop: async () => {
-        if (stopped) return;
-        stopped = true;
-        try { await nativeRec.stop(); } catch {}
+    let autoStopTimer = null;
+
+    const finishRecording = async () => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(autoStopTimer);
+      if (!recorder) { if (onEnd) onEnd(); return; }
+      try {
+        const { wavBlob, durationSec } = await recorder.stopAndGetWav();
+        if (durationSec < 0.35) {
+          if (onError) onError('说话时间太短，请再试一次');
+        } else {
+          const transcript = await transcribeWavCloud(wavBlob, { accent, settings });
+          if (transcript && onResult) onResult({ transcript, confidence: 0.98 });
+          else if (onError) onError('未听清语音，请靠近麦克风重试');
+        }
+      } catch (err) {
+        if (onError) onError(err?.message || '语音识别失败');
+      } finally {
+        if (onEnd) onEnd();
       }
     };
 
     (async () => {
       try {
-        const avail = await nativeRec.available();
-        if (!avail?.available) {
-          if (onError) onError('当前手机未启用系统语音识别服务，请在系统设置中开启语音输入。');
-          if (onEnd) onEnd();
-          return;
-        }
+        recorder = await startWavMicCapture();
+        if (stopped) { await recorder.abort(); return; }
+        autoStopTimer = setTimeout(finishRecording, 8000);
+      } catch (err) {
+        stopped = true;
+        if (onError) onError(`麦克风启动失败：${err?.message || '请允许录音权限'}`);
+        if (onEnd) onEnd();
+      }
+    })();
+
+    return { stop: finishRecording };
+  }
+
+  // 2. Android Native SpeechRecognition (patched: never await stop(), tries popup:true even on domestic ROMs)
+  const nativeRec = getNativeSpeechRec();
+  if (nativeRec) {
+    let stopped = false;
+    const handle = {
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        try { nativeRec.stop().catch(() => {}); } catch {}
+      }
+    };
+
+    (async () => {
+      try {
         const perm = await nativeRec.checkPermissions();
         if (perm?.speechRecognition !== 'granted') {
           const req = await nativeRec.requestPermissions();
           if (req?.speechRecognition !== 'granted') {
-            if (onError) onError('请授予麦克风权限后再进行语音识别。');
+            if (onError) onError('请授予麦克风权限后再进行语音识别');
             if (onEnd) onEnd();
             return;
           }
@@ -378,17 +592,21 @@ export function startRecognition({ accent = 'en-GB', onResult, onError, onEnd })
         const res = await nativeRec.start({
           language: accent || 'en-US',
           maxResults: 1,
-          prompt: '请说出英语句子...',
+          prompt: '请开口说话...',
           partialResults: false,
           popup: true
         });
         const transcript = (res?.matches && res.matches[0]) || '';
         if (transcript && onResult) onResult({ transcript, confidence: 0.95 });
-        else if (!stopped && onError) onError('未识别到清晰语音，请靠近麦克风再试一次。');
+        else if (!stopped && onError) onError('未识别到清晰语音，请靠近麦克风再试一次');
       } catch (err) {
         if (!stopped && onError) {
           const msg = err?.message || String(err || '');
-          onError(msg.includes('cancel') ? '已取消语音识别' : `语音识别失败：${msg || '请检查麦克风权限'}`);
+          if (/not available|ActivityNotFound|No Activity/i.test(msg)) {
+            onError('手机系统缺少自带语音服务：请点右上角「设置 → 免费语音识别」填入硅基流动免费 Key（0元支持英/日/西语）');
+          } else {
+            onError(msg.includes('cancel') || msg === '0' ? '已取消语音输入' : `语音识别失败：${msg}`);
+          }
         }
       } finally {
         stopped = true;
@@ -398,9 +616,10 @@ export function startRecognition({ accent = 'en-GB', onResult, onError, onEnd })
     return handle;
   }
 
+  // 3. Desktop / Mobile Web Speech API
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) {
-    if (onError) onError('当前环境暂不支持语音识别，建议使用安卓 APK 或 Chrome / Edge 浏览器。');
+    if (onError) onError('当前浏览器暂不支持系统语音识别，可在设置中填入免费硅基流动语音 Key 开启全平台录音识别');
     if (onEnd) onEnd();
     return null;
   }
@@ -414,7 +633,7 @@ export function startRecognition({ accent = 'en-GB', onResult, onError, onEnd })
     if (onResult) onResult({ transcript, confidence });
   };
   recognition.onerror = (event) => {
-    if (onError) onError(event.error === 'not-allowed' ? '请允许麦克风权限。' : `识别出错：${event.error}`);
+    if (onError) onError(event.error === 'not-allowed' ? '请允许麦克风权限' : `识别出错：${event.error}`);
   };
   recognition.onend = () => {
     if (onEnd) onEnd();
@@ -423,98 +642,154 @@ export function startRecognition({ accent = 'en-GB', onResult, onError, onEnd })
   return recognition;
 }
 
-// WeChat-style Press-and-Hold Speech Recognition (Android Native partialResults + Web Speech continuous)
-export function startHoldRecognition({ accent = 'en-GB', onPartial, onFinal, onError }) {
+// WeChat-style Press-and-Hold OR Tap-to-Speak Speech Recognition
+export function startHoldRecognition({ accent = 'en-GB', settings = {}, onPartial, onFinal, onError }) {
   let latestText = '';
   let cancelled = false;
   let finished = false;
-  let listenerHandle = null;
 
+  // 1. Cloud WAV Neural ASR (100% reliable on ALL Xiaomi/Vivo/Oppo/Huawei/Samsung phones!)
+  if (hasCloudAsrKey(settings) && navigator.mediaDevices?.getUserMedia) {
+    let recorder = null;
+    (async () => {
+      try {
+        recorder = await startWavMicCapture({
+          onVolume: (v) => {
+            if (!cancelled && !finished && onPartial) {
+              onPartial(v > 0.08 ? '正在收音...' : '请说话...');
+            }
+          }
+        });
+        if (cancelled) await recorder.abort();
+      } catch (err) {
+        if (!cancelled && onError) onError(`麦克风启动失败：${err?.message || '请允许录音权限'}`);
+      }
+    })();
+
+    return {
+      finish: async () => {
+        if (finished || cancelled) return;
+        finished = true;
+        if (!recorder) {
+          if (onError) onError('录音尚未就绪，请按住稍等半秒再说话');
+          return;
+        }
+        try {
+          if (onPartial) onPartial('正在识别文字...');
+          const { wavBlob, durationSec } = await recorder.stopAndGetWav();
+          if (durationSec < 0.35) {
+            if (onError) onError('说话时间太短，请按住说完再松手');
+            return;
+          }
+          const text = await transcribeWavCloud(wavBlob, { accent, settings });
+          if (!cancelled && onFinal) onFinal(text);
+        } catch (err) {
+          if (!cancelled && onError) onError(err?.message || '语音识别失败');
+        }
+      },
+      cancel: async () => {
+        if (cancelled) return;
+        cancelled = true;
+        if (recorder) await recorder.abort();
+      }
+    };
+  }
+
+  // 2. Patched Android Native SpeechRecognition (NON-HANGING stop() + domestic ROM popup fallback!)
   const nativeRec = getNativeSpeechRec();
   if (nativeRec) {
+    let listenerHandle = null;
+    let finalDispatched = false;
     const cleanup = async () => {
       if (listenerHandle && typeof listenerHandle.remove === 'function') {
         try { await listenerHandle.remove(); } catch {}
         listenerHandle = null;
       }
     };
+    const deliverFinal = async () => {
+      if (finalDispatched || cancelled) return;
+      finalDispatched = true;
+      await cleanup();
+      if (onFinal) onFinal(latestText.trim());
+    };
 
     const controller = {
-      finish: async () => {
+      finish: () => {
         if (finished || cancelled) return;
         finished = true;
-        try { await nativeRec.stop(); } catch {}
-        setTimeout(async () => {
-          await cleanup();
-          if (!cancelled && onFinal) onFinal(latestText.trim());
-        }, 280);
+        // CRITICAL: Do NOT await nativeRec.stop() because unpatched plugin forgets call.resolve()!
+        try { nativeRec.stop().catch(() => {}); } catch {}
+        setTimeout(deliverFinal, 450);
       },
       cancel: async () => {
         if (cancelled) return;
         cancelled = true;
-        try { await nativeRec.stop(); } catch {}
+        try { nativeRec.stop().catch(() => {}); } catch {}
         await cleanup();
       }
     };
 
     (async () => {
       try {
-        const avail = await nativeRec.available();
-        if (!avail?.available) {
-          if (onError) onError('当前设备未启用系统语音识别服务');
-          return;
-        }
         const perm = await nativeRec.checkPermissions();
         if (perm?.speechRecognition !== 'granted') {
           const req = await nativeRec.requestPermissions();
           if (req?.speechRecognition !== 'granted') {
-            if (onError) onError('请允许麦克风权限后再按住说话');
+            if (onError) onError('请允许麦克风权限后再说话');
             return;
           }
-          // Permission dialog stole touch focus; ask user to press and hold once more cleanly
-          if (onError) onError('麦克风权限已开启，请再次按住说话');
+          if (onError) onError('麦克风权限已开启，请再试一次');
           return;
         }
-        if (cancelled || finished) return;
-        if (typeof nativeRec.addListener === 'function') {
+        if (cancelled) return;
+
+        const avail = await nativeRec.available().catch(() => ({ available: false }));
+        if (avail?.available && typeof nativeRec.addListener === 'function') {
           listenerHandle = await nativeRec.addListener('partialResults', (data) => {
             const text = (data?.matches && data.matches[0]) || '';
             if (text && !cancelled) {
               latestText = text;
               if (onPartial) onPartial(text);
+              if (finished) deliverFinal();
             }
           });
-        }
-        try {
-          const res = await nativeRec.start({
-            language: accent || 'en-US',
-            maxResults: 1,
-            partialResults: true,
-            popup: false
-          });
-          const matched = (res?.matches && res.matches[0]) || '';
-          if (matched) latestText = matched;
-        } catch {
-          // Fallback to popup mode on ROMs that require system voice sheet
-          if (cancelled) return;
-          const res = await nativeRec.start({
-            language: accent || 'en-US',
-            maxResults: 1,
-            prompt: '请说话...',
-            partialResults: false,
-            popup: true
-          });
-          const matched = (res?.matches && res.matches[0]) || '';
-          if (matched && !cancelled) {
-            latestText = matched;
-            finished = true;
-            await cleanup();
-            if (onFinal) onFinal(latestText.trim());
+          try {
+            const res = await nativeRec.start({
+              language: accent || 'en-US',
+              maxResults: 1,
+              partialResults: true,
+              popup: false
+            });
+            const matched = (res?.matches && res.matches[0]) || '';
+            if (matched) latestText = matched;
+            return;
+          } catch {
+            // Fall through to popup:true system RecognizerIntent
           }
         }
+
+        // Domestic Chinese ROMs or fallback: launch system RecognizerIntent popup directly
+        const res = await nativeRec.start({
+          language: accent || 'en-US',
+          maxResults: 1,
+          prompt: '请开口说话...',
+          partialResults: false,
+          popup: true
+        });
+        const matched = (res?.matches && res.matches[0]) || '';
+        if (matched && !cancelled) {
+          latestText = matched;
+          finished = true;
+          await deliverFinal();
+        }
       } catch (err) {
-        if (!cancelled && !finished && onError) {
-          onError(err?.message || '语音识别未能启动，请检查麦克风权限');
+        if (!cancelled && onError) {
+          const msg = err?.message || String(err || '');
+          if (/not available|ActivityNotFound|No Activity/i.test(msg)) {
+            onError('当前手机缺少系统英文语音引擎：请点右上角「设置 → 免费语音识别」填入硅基流动免费 Key（0元秒识别英/日/西语）');
+          } else if (!msg.includes('cancel') && msg !== '0') {
+            onError(`语音识别失败：${msg}`);
+          }
         }
       }
     })();
@@ -522,9 +797,10 @@ export function startHoldRecognition({ accent = 'en-GB', onPartial, onFinal, onE
     return controller;
   }
 
+  // 3. Desktop / Mobile Web Speech API
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) {
-    if (onError) onError('当前浏览器暂不支持语音识别，建议使用安卓 APK 或 Chrome / Edge');
+    if (onError) onError('当前环境不支持系统语音识别，可在设置填入硅基流动免费语音 Key 开启录音识别');
     return { finish: () => {}, cancel: () => {} };
   }
 

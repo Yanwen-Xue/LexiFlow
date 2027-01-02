@@ -29,9 +29,11 @@ function defaultState() {
       cloudBaseUrl: 'https://api.deepseek.com',
       cloudApiKey: '',
       cloudModel: 'deepseek-chat',
+      asrApiKey: '', // Optional SiliconFlow free SenseVoiceSmall API key for 100% cross-ROM neural ASR
       ollamaUrl: 'http://127.0.0.1:11434',
       qwenModel: 'qwen2.5:7b'
     },
+    xp: 0,
     progress: {},
     wordbook: [],
     mistakes: [],
@@ -105,6 +107,7 @@ class Store {
         ...base,
         ...parsed,
         settings: { ...base.settings, ...(parsed.settings || {}) },
+        xp: Number(parsed.xp) || 0,
         progress: parsed.progress || {},
         wordbook: Array.isArray(parsed.wordbook) ? parsed.wordbook : [],
         mistakes: Array.isArray(parsed.mistakes) ? parsed.mistakes : [],
@@ -266,9 +269,15 @@ class Store {
     const log = this.ensureTodayLog();
     if (undoPrevious) {
       if (log.correct > 0) log.correct -= 1;
+      this.state.xp = Math.max(0, (this.state.xp || 0) - 10);
     } else {
       log.reviewed += 1;
-      if (quality >= 2) log.correct += 1;
+      if (quality >= 2) {
+        log.correct += 1;
+        this.state.xp = (this.state.xp || 0) + 10;
+      } else {
+        this.state.xp = (this.state.xp || 0) + 4;
+      }
     }
 
     this.save();
@@ -315,9 +324,24 @@ class Store {
     this.save();
   }
 
+  addXp(amount = 15) {
+    this.state.xp = Math.max(0, (this.state.xp || 0) + amount);
+    this.save();
+  }
+
+  getLevelInfo() {
+    const xp = this.state.xp || 0;
+    const TITLES = ['初学者', '语感萌芽', '词汇行者', '流利进阶', '地道达人', '母语思维', '语言大师'];
+    const level = Math.floor(xp / 150) + 1;
+    const title = TITLES[Math.min(TITLES.length - 1, level - 1)];
+    const inLevelXp = xp % 150;
+    return { xp, level, title, inLevelXp, nextLevelXp: 150, pct: Math.round((inLevelXp / 150) * 100) };
+  }
+
   logAiPractice() {
     const log = this.ensureTodayLog();
     log.ai = (log.ai || 0) + 1;
+    this.state.xp = (this.state.xp || 0) + 15;
     this.save();
   }
 

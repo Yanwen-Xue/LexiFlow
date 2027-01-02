@@ -45,13 +45,30 @@ jobs:
             }
             if (!xml.includes('RECORD_AUDIO')) {
               xml = xml.replace('<uses-permission android:name=\"android.permission.INTERNET\" />',
-                '<uses-permission android:name=\"android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />');
+                '<uses-permission android:name=\"android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />\n    <uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />');
             }
             if (!xml.includes('RecognitionService')) {
               xml = xml.replace('</manifest>',
-                '    <queries>\n        <intent>\n            <action android:name=\"android.speech.RecognitionService\" />\n        </intent>\n    </queries>\n</manifest>');
+                '    <queries>\n        <intent>\n            <action android:name=\"android.speech.RecognitionService\" />\n        </intent>\n        <intent>\n            <action android:name=\"android.speech.action.RECOGNIZE_SPEECH\" />\n        </intent>\n    </queries>\n</manifest>');
             }
             fs.writeFileSync(p, xml);
+
+            // Patch @capacitor-community/speech-recognition Java bugs:
+            // 1) stop() forgot call.resolve() causing JS await stop() to hang forever
+            // 2) allow popup:true RecognizerIntent even on domestic Chinese ROMs where SpeechRecognizer service returns false
+            const srPath = 'node_modules/@capacitor-community/speech-recognition/android/src/main/java/com/getcapacitor/community/speechrecognition/SpeechRecognition.java';
+            if (fs.existsSync(srPath)) {
+              let java = fs.readFileSync(srPath, 'utf8');
+              java = java.replace(
+                'if (!isSpeechRecognitionAvailable()) {\n            call.unavailable(NOT_AVAILABLE);\n            return;\n        }',
+                'if (!isSpeechRecognitionAvailable() && !call.getBoolean(\"popup\", false)) {\n            call.unavailable(NOT_AVAILABLE);\n            return;\n        }'
+              );
+              java = java.replace(
+                'stopListening();\n        } catch',
+                'stopListening();\n            call.resolve();\n        } catch'
+              );
+              fs.writeFileSync(srPath, java);
+            }
           "
           cp icons/icon-512.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png || true
           cp icons/icon-192.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png || true
